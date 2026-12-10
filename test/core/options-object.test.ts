@@ -8,7 +8,9 @@ import {
 // The options / hyperparameter object itself may come in as null (or a non-object) from JS callers.
 // Parameter defaults only cover undefined, so every public entry must reject these with a ValidationError,
 // not a TypeError from a property access, and never treat them as "use the defaults".
-const bad: ReadonlyArray<[string, unknown]> = [["null", null], ["number", 1], ["string", "x"], ["array", []]];
+const bad: ReadonlyArray<[string, unknown]> = [
+  ["null", null], ["number", 1], ["zero", 0], ["false", false], ["string", "x"], ["empty string", ""], ["array", []],
+];
 
 const entries: ReadonlyArray<[string, (o: never) => unknown]> = [
   ["StandardScaler", (o) => new StandardScaler(o)],
