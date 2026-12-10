@@ -299,6 +299,10 @@ jobs:
           else
             npm publish "$RUNNER_TEMP/tarball/$TARBALL" --access public "${tag_args[@]}"
           fi
+      # Runs after the stage; it decides nothing and writes only the annotation and the summary.
+      # The notice comes first: it is what can be read back through the REST API
+      # (check-runs/<job id>/annotations; RELEASING.md, "Reading a run"). "%2C" is an escaped comma
+      # (workflow command properties are comma-separated), so the title reads "staged, not public".
       - name: Summary
         env:
           STAGE_ID: ${{ steps.npm.outputs.stage_id }}
@@ -308,6 +312,8 @@ jobs:
             echo "Published ${NAME}@${VERSION} (dist-tag \`${DIST_TAG}\`, provenance ${NPM_CONFIG_PROVENANCE}); the read-back job checks it." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          echo "::notice title=staged%2C not public::${NAME}@${VERSION} is staged, not public; approve with 2FA after checking (RELEASING.md). stage_id=${STAGE_ID:-none} shasum=${SHASUM} commit=${COMMIT} dist-tag=${DIST_TAG}"
+          if [ -z "$STAGE_ID" ]; then echo "::warning title=stage id not found::npm did not print a stage id; use npm stage list ${NAME}"; fi
           sid="${STAGE_ID:-<stage-id>}"
           prov_args=""
           if [ "$NPM_CONFIG_PROVENANCE" = true ]; then
@@ -342,8 +348,6 @@ jobs:
             echo "node scripts/release/verify-published.mjs ${NAME} ${VERSION} ${INTEGRITY} ${NPM_CONFIG_PROVENANCE}${prov_args}"
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ -z "$STAGE_ID" ]; then echo "::warning title=stage id not found::npm did not print a stage id; use npm stage list ${NAME}"; fi
-          echo "::notice title=staged, not public::${NAME}@${VERSION} is staged (shasum ${SHASUM}); approve with 2FA after checking (job summary)"
 
   # Direct mode only. Runs the repository's read-back script, so it gets no id-token.
   read-back:

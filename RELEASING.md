@@ -33,9 +33,9 @@ fails the run before anything is built. Switching to (a) needs both: the trusted
 
 | job | credentials | runs when | what it does |
 |---|---|---|---|
-| `verify` | read-only | always | checks the settings (`NPM_PUBLISH_MODE`, `NPM_PROVENANCE`), `scripts/release/guard.mjs` (below), `npm ci`, `npm run check`, `scripts/release/pack.mjs` (packs, checks sha512, name, version, file name and that every `exports` target is in the tarball), uploads the tarball; the summary shows commit, shasum, integrity and what the publish job will do |
+| `verify` | read-only | always | checks the settings (`NPM_PUBLISH_MODE`, `NPM_PROVENANCE`), `scripts/release/guard.mjs` (below), `npm ci`, `npm run check`, `scripts/release/pack.mjs` (packs, checks sha512, name, version, file name and that every `exports` target is in the tarball, prints the content sha256 and the notice `pack values`), uploads the tarball; the summary shows commit, shasum, integrity and what the publish job will do |
 | `smoke` | read-only | after `verify` | installs that tarball into an empty project on Node 18, 20, 22, 24; imports every subpath; runs a small fit |
-| `publish` | OIDC `id-token`, environment `npm` | package on the registry | checks the tarball's sha512 is the one `verify` built, installs npm (sha512-checked), runs `npm stage publish <tarball>` (or `npm publish <tarball>` in mode (a)) from an empty directory; the summary lists the stage id, shasum and the commands for approving |
+| `publish` | OIDC `id-token`, environment `npm` | package on the registry | checks the tarball's sha512 is the one `verify` built, installs npm (sha512-checked), runs `npm stage publish <tarball>` (or `npm publish <tarball>` in mode (a)) from an empty directory; the notice `staged, not public` has the stage id, shasum, commit and dist-tag, and the summary lists the commands for approving |
 | `read-back` | read-only | mode (a) only, after `publish` | reads the version back from the registry: integrity, and the provenance statement (tarball digest, repository, workflow, tag, commit) |
 | `first-publish` | none | only for `FIRST_NPM_VERSION` (0.1.1) while the package is not on the registry | publishes nothing; the summary lists the values for the hand-made first publish |
 
@@ -110,8 +110,13 @@ system's zlib (Homebrew's Node on macOS) uses that one. Measured on 0.1.2 (f0ca7
 give `c2ad52d7…` (109,480 B); Homebrew's Node 24.22.2 (arm64, system zlib 1.2.12), with either npm, gives
 `7ebfaa0c1360693b20c7b82a71edda65c33cfa80` (108,898 B); the uncompressed tar is the same
 (`534fb22f…`) in every case. The workflows pack on the official Node 24 of `setup-node` on
-ubuntu-24.04, so the run's shasum is expected to equal the inspectors' (not yet seen on GitHub;
-CI's `check (Node 24)` job shows the Linux value first, "Releasing a version", step 2). A tarball
+ubuntu-24.04, and for 0.1.1 that gave exactly the inspectors' bytes: the notice `first publish by
+hand` of the `v0.1.1` Release run (run 48475138879, job 148909053618, read through the REST API on
+2026-12-10) gives shasum `18ee4d5a7d5e7ff8879d1d2fd066b2ed734417bb` and integrity
+`sha512-T7XJIvtoYeOQgYlaejqLI/tAtWxkzcbO5VrNGvvgNR7c1eAOAPGEzmA/7uswrk6qQCMx6vEamNOLJH981gaR0A==`,
+the inspectors' 0.1.1 values in the table. So the run's shasum is expected to equal the inspectors'
+for later versions too; for 0.1.2 it is first seen in the notice `pack values` of CI's
+`check (Node 24)` job on the release commit ("Releasing a version", step 2). A tarball
 packed on the owner's machine with Homebrew's Node will have another shasum; that alone is no reason
 to stop. Therefore:
 
@@ -124,11 +129,13 @@ to stop. Therefore:
 The content sha256 is `gzip -dc <tgz> | shasum -a 256` of a tarball with exactly the inspected shasum
 (last column). Anyone can recompute it from a clean clone of the judged commit:
 `npm ci && npm run check && node scripts/release/pack.mjs`, then the command above on the tarball.
+From 0.1.2's release commit on, `pack.mjs` prints it as well (`content   <sha256>`, computed with
+Node's zlib; on GitHub Actions also in the notice `pack values`).
 
 ## Blocks the npm account owner pastes
 
 The owner's blocks below ("First publish", "npm on the owner's machine", "Trusted publisher",
-"Approving a staged version", and blocks 3 and 4 of "GitHub settings") are written to be pasted, as they are, into Terminal on macOS, whose
+"Approving a staged version") are written to be pasted, as they are, into Terminal on macOS, whose
 interactive shell is zsh (bash works too). So:
 
 - They contain **no comments**. Interactive zsh does not treat `#` as a comment (its
@@ -146,7 +153,7 @@ interactive shell is zsh (bash works too). So:
 
 No `sh` block in this file contains `#`, a backquote or `!`, the maintainer's and the guild's
 included, so any of them can be pasted into an interactive shell. (Checked by pasting them into
-`zsh -f -i` and `bash --norc -i` with npm, npx and gh replaced by stubs: the approval and the first
+`zsh -f -i` and `bash --norc -i` with npm, npx and gh-guild replaced by stubs: the approval and the first
 publish run only when every check passes, and print `STOP` for a wrong shasum, a different content,
 a trailing or second gzip member, a truncated tarball, another version, another commit or npm
 account, a failed download, or an unfilled stage id.)
@@ -276,59 +283,124 @@ the run and the approval:
 | step | who | what |
 |---|---|---|
 | 1 | **npm account owner** | publishes 0.1.1 by hand ("First publish", step 2); can be done now |
-| 2 | maintainer | reads 0.1.1 back ("First publish", step 3); pushes `main` with the release commit, waits for CI to pass and **reads CI's Pack values from the run** ("Reading a run"; this is the rehearsal for steps 7 and 9: if the run cannot be read, stop here); compares them with "Inspected values"; tags `v0.1.2` locally and runs the guard |
+| 2 | maintainer | reads 0.1.1 back ("First publish", step 3); pushes `main` with the release commit, waits for CI to pass and **reads the notice `pack values` of CI's `check (Node 24)` job** ("Reading a run", blocks 1 and 3; this is the rehearsal for steps 7 and 9: if the run cannot be read, stop here); compares it with "Inspected values"; tags `v0.1.2` locally and runs the guard |
 | 3 | maintainer | tells the owner: ready, create the trusted publisher now |
 | 4 | **npm account owner** | creates the trusted publisher, stage only ("Trusted publisher"), and tells the maintainer the time |
 | 5 | maintainer | at once: pushes the tag `v0.1.2` |
-| 6 | workflow | verify, smoke, `npm stage publish`; the publish job's log has the stage id |
-| 7 | maintainer | reads the run ("Reading a run": commit, file count, shasum, stage id), compares it with "Inspected values", fills in the approval block and sends it to the owner |
+| 6 | workflow | verify, smoke, `npm stage publish`; the publish job's notice `staged, not public` has the stage id |
+| 7 | maintainer | reads the run's annotations ("Reading a run": `verify`'s `pack values` with commit, file count, shasum and content; the publish job's stage id), compares it with "Inspected values", fills in the approval block and sends it to the owner |
 | 8 | **npm account owner** | pastes the approval block: it checks the staged tarball and approves with 2FA only if the checks pass, otherwise prints `STOP` ("Approving a staged version") |
 | 9 | maintainer | reads 0.1.2 back from the registry, including provenance and content (needs nothing from the run) |
 | 10 | **npm account owner** | Publishing access: require 2FA and disallow tokens ("Trusted publisher", last paragraph) |
 
-GitHub settings ("GitHub settings" below) are not a prerequisite for 0.1.2. The ones within the
-guild's delegation should be in place before the tag is pushed if they can be.
+The GitHub settings ("GitHub settings" below) were put in place by the guild on 2026-12-10 and read
+back. They are not a prerequisite for 0.1.2's steps, but they apply to its run: only a `v*` tag can
+deploy to the environment `npm`, the tag cannot be moved or deleted, and `main` cannot be
+force-pushed.
 
 ### Reading a run (maintainer)
 
-The values the maintainer needs from GitHub Actions are in the job logs: the job summaries (the
-tables shown on the run's page) cannot be read through the REST API, and nothing here asks the owner
-to read a run. The guild reads runs with `gh-guild` (`~/.local/bin/gh-guild`; it always acts as
-`r-hashi01`, only on `r-hashi01`'s repositories, refuses downloads, and runs outside the Claude Code
-sandbox; see "GitHub settings"). Read-only commands; replace `RUN_ID` and `JOB_ID` with the numbers
-the first two print:
+The guild reads GitHub Actions runs through the REST API with `gh-guild` (`~/.local/bin/gh-guild`; see
+"How the guild runs them"). It can read check runs, jobs (step names and conclusions) and a job's
+**annotations**: the `::notice`, `::warning` and `::error` lines its steps print. It **cannot read job
+logs** (`gh-guild` refuses `actions/jobs/<id>/logs` as a download) or artifacts, and the job summaries
+(the tables on the run's page) are not in the REST API at all. So every value the maintainer compares
+is in an annotation, and nothing here asks the owner to read a run:
+
+| run | job | annotation (title) | values in the message |
+|---|---|---|---|
+| CI (`ci.yml`, push to `main`) | `check (Node 24)` | notice `pack values` | `commit=… tarball=… files=… size=… shasum=… content=… integrity=…` |
+| Release (`release.yml`, tag) | `verify` | notice `pack values` | the same, for the tarball that is staged |
+| Release | `publish` | notice `staged, not public`; also a warning `stage id not found` if npm printed none | `stage_id=…` (`none` if npm printed none) `shasum=… commit=… dist-tag=…` |
+| Release (0.1.1 only) | `first publish (by hand, not from CI)` | notice `first publish by hand` | shasum and integrity of the tarball CI built |
+| any | a failed step | error `release guard` or `pack` (from the scripts), or GitHub's own `Process completed with exit code …` | the reason, where a script printed one |
+
+`pack values` is printed by `scripts/release/pack.mjs` from 0.1.2's release commit on (it was added
+after the inspected `f0ca708`). `commit=` is `GITHUB_SHA` (in the Release run, the tag's commit, which
+the guard has checked against the tag and `main`); `content=` is the sha256 of the uncompressed tar,
+the value in "Inspected values". CI runs of earlier commits have no such notice: the run of `8338aa8`
+(48486300196, `check (Node 24)` = job 148945923446) has no annotations at all. So 0.1.2 is compared on
+the CI run of the release commit itself (table step 2), and on its Release run (step 7).
+
+`gh-guild`'s answers are cut off (`http.client.IncompleteRead`, nothing on stdout, exit status 1)
+when they are larger than a few KB: on 2026-12-10 from about 5 KB up, and one workflow run is about
+13 KB. So the blocks below never list workflow runs: they ask for one check run per request
+(`per_page=1`), a single job, or a job's annotations, narrow the output with `--jq`, and try each
+request up to three times (`ghr`). If a request still fails, run the block again. All of them are
+read-only. Run them in a clone of the repository with the release commit checked out (`main` at the
+commit that is tagged); replace `JOB_ID` with an id that block 1 prints.
+
+Block 1: every job of the commit, from CI and from the Release run. A check run's id is its job's
+id; `run=` is the workflow run, which tells CI's `smoke (Node N)` jobs from the Release run's.
 
 ```sh
-gh-guild run list -R r-hashi01/learnts --workflow ci.yml --branch main --limit 10 --json databaseId,status,conclusion,headSha --jq '.[] | "\(.databaseId) \(.status) \(.conclusion) \(.headSha)"'
-gh-guild run list -R r-hashi01/learnts --workflow release.yml --limit 10 --json databaseId,status,conclusion,headBranch,headSha --jq '.[] | "\(.databaseId) \(.status) \(.conclusion) \(.headBranch) \(.headSha)"'
-gh-guild run view RUN_ID -R r-hashi01/learnts --json jobs --jq '.jobs[] | "\(.databaseId) \(.conclusion) \(.name)", (.steps[] | "    \(.conclusion) \(.name)")'
-gh-guild run view -R r-hashi01/learnts --job JOB_ID --log | grep -E '[.]tgz: [0-9]+ files, [0-9]+ B|shasum +[0-9a-f]{40}|integrity +sha512-|commit: +[0-9a-f]{64}|HEAD: +[0-9a-f]{64}|object format|staged with id [0-9a-fA-F]{8}-'
-gh-guild api repos/r-hashi01/learnts/check-runs/JOB_ID/annotations --jq '.[] | "\(.annotation_level) \(.title): \(.message)"'
+ghr() { gh-guild api "$@" 2>/dev/null || gh-guild api "$@" 2>/dev/null || gh-guild api "$@"; }
+sha="$(git rev-parse HEAD)"
+n="$(ghr "repos/r-hashi01/learnts/commits/$sha/check-runs?filter=all&per_page=1" --jq .total_count)"
+i=1; while [ "$i" -le "$n" ]; do ghr "repos/r-hashi01/learnts/commits/$sha/check-runs?filter=all&per_page=1&page=$i" --jq '.check_runs[] | "\(.id) run=\(.details_url | split("/")[-3]) \(.status) \(.conclusion) annotations=\(.output.annotations_count) \(.name)"'; i=$((i+1)); done
 ```
 
-For a tag push the run's `headBranch` is the tag (`v0.1.2`). A job's id is also its check run id,
-which is what the annotations endpoint takes. What to read where:
+For the commit of `v0.1.1` it printed 14 lines (CI and Release), among them
+`148909053618 run=48475138879 completed success annotations=1 first publish (by hand, not from CI)`.
+CI is green when its seven jobs (`check (Node 20|22|24)`, `smoke (Node 18|20|22|24)`, one run id) are
+`completed success`. The Release run is green when `verify`, its four `smoke` jobs and `publish` are,
+and `read-back` and `first publish (by hand, not from CI)` are `completed skipped`. A job that is
+still waiting for another may not be listed yet; run the block again when the run has finished.
 
-| run | job | log lines (from `scripts/release/*.mjs` and npm) | annotations |
-|---|---|---|---|
-| CI (`ci.yml`, push to `main`) | `check (Node 24)` | `HEAD: <commit>`; step Pack: `<tgz>: <files> files, <size> B`, `shasum    <40 hex>`, `integrity sha512-…` | none |
-| Release (`release.yml`, tag) | `verify` | guard: `commit:        <commit>  (object format sha256)`; step Pack: the same three lines as CI | none |
-| Release | `publish` | `+ @r-hashi01/learnts@0.1.2 (staged with id <uuid>)`; the step is named `npm stage publish @r-hashi01/learnts@0.1.2 (dist-tag latest)` | notice `staged, not public` with the shasum; a warning `stage id not found` if npm printed none |
-| Release (0.1.1 only) | `first publish (by hand, not from CI)` | none | notice `first publish by hand` with shasum and integrity |
+Block 2: one job: workflow, run, attempt, branch or tag, commit, conclusion, steps, then all its
+annotations.
 
-How a log line is prefixed (job, step, timestamp) has not been seen yet for this repository; the
-`grep` matches the values anywhere in the line. Of the step scripts that GitHub echoes into the log,
-only CI's `echo "object format: …"` line also matches, and it carries no value; the `sed` in the
-publish step does not (it has `\(` after `staged with id`, not a hex digit), and the step
-environments GitHub prints (`SHASUM:`, `COMMIT:`, `STAGE_ID:`) are upper case and do not match either.
+```sh
+ghr() { gh-guild api "$@" 2>/dev/null || gh-guild api "$@" 2>/dev/null || gh-guild api "$@"; }
+job=JOB_ID
+ghr "repos/r-hashi01/learnts/actions/jobs/$job" --jq '"\(.workflow_name) run=\(.run_id) attempt=\(.run_attempt) \(.head_branch) \(.head_sha) \(.conclusion) \(.name)", (.steps[] | "    \(.conclusion) \(.name)")'
+ghr "repos/r-hashi01/learnts/check-runs/$job/annotations?per_page=20" --jq '.[] | "\(.annotation_level) \(.title): \(.message)"'
+```
 
-If the run cannot be read (gh-guild is refused or not allowed to run, or cannot reach api.github.com),
-the guild does not ask the owner to read it: the maintainer stops at that step and hands the problem
-to the guild's 聞き取り役 (intake), who arranges the access. Table step 2 reads the CI run exactly this
-way **before** the owner is asked for the trusted publisher, so a missing access stops the release
-before the 2-day clock starts. Steps 7 and 9 do not depend on it for safety: the owner's approval
-block checks the staged tarball against "Inspected values" by itself, and the read-back in step 9
-uses the published tarball, not the run.
+Block 3: the `pack values` of CI's `check (Node 24)` job or of the Release run's `verify` job,
+compared with the checked-out commit and with "Inspected values". The three lines after `job=` are
+the inspected values of the version (here 0.1.2).
+
+```sh
+ghr() { gh-guild api "$@" 2>/dev/null || gh-guild api "$@" 2>/dev/null || gh-guild api "$@"; }
+job=JOB_ID
+files=144
+content=534fb22f44391ce57599403e5eab0af1e73a9d9570c337e0d7861156d20d8305
+judged_shasum=c2ad52d74cd3238a2301276cd9e396971b71c95f
+sha="$(git rev-parse HEAD)"
+v="$(ghr "repos/r-hashi01/learnts/check-runs/$job/annotations?per_page=20" --jq '.[] | select(.title == "pack values") | .message')"
+printf '%s\n' "$v" | tr ' ' '\n'
+case " $v " in *" commit=$sha "*" files=$files "*" content=$content "*) echo "pack values OK: commit, file count and content are the inspected ones" ;; *) echo "STOP: commit, file count or content differs, or there is no pack values notice" ;; esac
+case " $v " in *" shasum=$judged_shasum "*) echo "shasum: equal to the inspectors' shasum" ;; *) echo "shasum: not the inspectors' shasum (gzip only if the content is OK; see Inspected values)" ;; esac
+```
+
+It prints the seven values one per line, then `pack values OK: …` or `STOP: …`, then whether the
+shasum is the inspectors'.
+
+Block 4: the publish job's stage id, shasum, commit and dist-tag (from its `staged, not public`
+notice), and the warning if npm printed no stage id.
+
+```sh
+ghr() { gh-guild api "$@" 2>/dev/null || gh-guild api "$@" 2>/dev/null || gh-guild api "$@"; }
+job=JOB_ID
+ghr "repos/r-hashi01/learnts/check-runs/$job/annotations?per_page=20" --jq '.[] | select(.title | startswith("staged")) | .message | split(" ") | .[] | select(test("^(stage_id|shasum|commit|dist-tag)="))'
+ghr "repos/r-hashi01/learnts/check-runs/$job/annotations?per_page=20" --jq '.[] | select(.title == "stage id not found") | "warning: \(.message)"'
+```
+
+It prints `stage_id=<uuid>` (or `stage_id=none`), `shasum=…`, `commit=…`, `dist-tag=latest`. (The
+title is written `staged%2C not public` in `release.yml`, an escaped comma, because the properties of
+a workflow command are separated by commas; the block matches any title that starts with `staged`.
+This notice has not been seen on GitHub yet; 0.1.2 is its first run.)
+
+If the run cannot be read (`gh-guild` refused, `api.github.com` not reachable, the answers stay cut
+off, or the notice is missing), the guild does not ask the owner to read it: the maintainer stops at
+that step and hands the problem to the guild's 聞き取り役 (intake), who arranges the access. The same
+holds for a failed step whose reason is only in its log (npm's own errors in the publish job, for
+example), since the guild cannot read logs. Table step 2 reads the CI run exactly this way **before**
+the owner is asked for the trusted publisher, so a missing access stops the release before the 2-day
+clock starts. Steps 7 and 9 do not depend on it for safety: the owner's approval block checks the
+staged tarball against "Inspected values" by itself, and the read-back in step 9 uses the published
+tarball, not the run.
 
 ### Steps (maintainer)
 
@@ -337,7 +409,7 @@ and 5 are table steps 2 and 3, 5, 7, and 9.
 
 1. (Version, CHANGELOG, checks; already done for 0.1.2.) On `main`, with a clean tree, bump the
    version, add `## [0.1.2] - YYYY-MM-DD` to `CHANGELOG.md` (Keep a Changelog), and check and pack
-   (`pack.mjs` prints file count, size, shasum, integrity):
+   (`pack.mjs` prints file count, size, shasum, integrity and the content sha256):
 
    ```sh
    npm version 0.1.2 --no-git-tag-version
@@ -350,17 +422,23 @@ and 5 are table steps 2 and 3, 5, 7, and 9.
 2. Before the owner creates the trusted publisher (table steps 2 and 3):
 
    - 0.1.1 is on npm and reads back ("First publish", step 3).
-   - The release commit differs from the judged commit only outside the package (for 0.1.2:
-     `git diff --stat f0ca708 HEAD` lists only files such as `RELEASING.md` that are not in `files`
-     and not build inputs).
-   - Push `main` and wait for CI to pass on that commit. Read the `check (Node 24)` job's log of that
-     CI run ("Reading a run"): `HEAD` is the pushed commit, and the Pack lines show the tarball built on
-     Linux. Compare them with "Inspected values": same file count; shasum equal to the inspectors' or
-     not. Equal means the Release run will very likely stage the inspectors' exact bytes; different
-     means the gzip differs (see "Inspected values") and the owner's content check at the approval is
-     what ties the staged tarball to the inspected one. Note which, for the message in step 4.
-     **If the run cannot be read, stop here** and hand it to the 聞き取り役 ("Reading a run"); do not
-     go on to the trusted publisher.
+   - The release commit differs from the judged commit only outside the package. For 0.1.2 the
+     judged commit is `f0ca708`, and `git diff --name-only f0ca708 HEAD` lists exactly
+     `.github/workflows/release.yml`, `RELEASING.md` and `scripts/release/pack.mjs`. None of them is
+     packed (`files` is `dist`, `src`, `README.md`, `CHANGELOG.md`, `LICENSE`, and npm adds
+     `package.json`), and none is a build input (`src`, `tsconfig*.json`, `package.json`,
+     `package-lock.json`): the workflow and `pack.mjs` changes only add the values the guild reads
+     ("Candidates for the next workflow change"), and the release inspector judges them with the
+     release commit. Any other file in the list stops the release until the inspectors have judged it.
+   - Push `main` and wait for CI to pass on that commit ("Reading a run", block 1: the seven CI jobs
+     `completed success`). Run block 3 with the id of CI's `check (Node 24)` job: it must print
+     `pack values OK` (the pushed commit, 144 files, the inspected content), and it says whether the
+     shasum of the tarball built on Linux is the inspectors'. Equal means the Release run will very
+     likely stage the inspectors' exact bytes; different means the gzip differs (see "Inspected
+     values") and the owner's content check at the approval is what ties the staged tarball to the
+     inspected one. Note which, and the shasum, for step 4.
+     **If the run cannot be read, or block 3 prints `STOP`, stop here** and hand it to the 聞き取り役
+     ("Reading a run"); do not go on to the trusted publisher.
    - Tag the commit with an annotated tag and run the guard locally (the same checks as the workflow,
      including the registry); do **not** push the tag yet:
 
@@ -381,23 +459,24 @@ and 5 are table steps 2 and 3, 5, 7, and 9.
    git push origin refs/tags/v0.1.2
    ```
 
-4. Watch the `Release` run. `verify` and `smoke` green, `publish` green with the step
-   `npm stage publish @r-hashi01/learnts@0.1.2 (dist-tag latest)`, `read-back` and `first-publish`
-   skipped. Read the run ("Reading a run") and compare:
+4. Watch the `Release` run ("Reading a run", block 1, in the clone at the tagged commit, which is
+   `main`'s): `verify`, its four `smoke` jobs and `publish` `completed success`, `read-back` and
+   `first publish (by hand, not from CI)` `completed skipped`. Then compare (blocks 2 to 4):
 
-   - `verify`: the guard's `commit:` is the tagged commit (`git rev-parse 'v0.1.2^{commit}'`), and
-     the Pack line's file count is the inspected one (144 for 0.1.2);
-   - `verify`: the Pack `shasum` with the inspectors' shasum in "Inspected values", and with CI's
-     shasum from step 2;
-   - `publish`: the stage id from `(staged with id <uuid>)`, and the dist-tag `latest` in the step
-     name.
+   - `verify`, block 3 with its job id: `pack values OK`, that is, `commit=` is the tagged commit
+     (`git rev-parse 'v0.1.2^{commit}'`, the same as `HEAD` here), the file count and the content are
+     the inspected ones (144 and `534fb22f…` for 0.1.2); and its `shasum=` equals CI's from step 2
+     (and the inspectors', or not, as in step 2);
+   - `publish`, block 4 with its job id: `stage_id=<uuid>`, `shasum=` the `verify` shasum, `commit=`
+     the tagged commit, `dist-tag=latest`; block 2 with its job id shows the step
+     `npm stage publish @r-hashi01/learnts@0.1.2 (dist-tag latest)`.
 
    Then fill in the first two lines of the approval block ("Approving a staged version") with the
-   stage id and the run's shasum (the `verify` Pack shasum), and send the owner the filled block,
+   stage id and the run's shasum (`shasum=` of `verify`'s `pack values`), and send the owner the filled block,
    the run's URL, and whether the run's shasum equals the inspectors' shasum. If the commit, the file
    count or the dist-tag is wrong, do not send the block: ask the owner to reject the stage (the
    reject block in "Approving a staged version"), and release the next patch version after the cause
-   is found. If npm printed no stage id (the warning `stage id not found`), ask the owner to paste the
+   is found. If npm printed no stage id (`stage_id=none` and the warning `stage id not found`), ask the owner to paste the
    list block in "Approving a staged version" and send back the id of the 0.1.2 entry whose shasum is
    the run's.
 
@@ -413,7 +492,7 @@ and 5 are table steps 2 and 3, 5, 7, and 9.
    (64-hex) commit: so the published bytes are the ones the workflow built for `v0.1.2`. The content
    check ties them to the inspected package. The printed `shasum` should equal the run's shasum read in
    step 4 (and the one in the approval block); if the run could be read, compare. Passing the run's
-   integrity instead (`verify`'s Pack `integrity` line) also works and adds the check that the
+   integrity instead (`integrity=` of `verify`'s `pack values`) also works and adds the check that the
    registry has the run's bytes. To also verify the Sigstore signatures, in an empty directory:
    `npm init -y >/dev/null && npm install @r-hashi01/learnts@0.1.2 && npm audit signatures`
    (it should report a verified registry signature and a verified attestation for the package).
@@ -515,51 +594,55 @@ Releasing one needs its own dist-tag; decide case by case.
 
 ## GitHub settings (gh commands)
 
-Not run yet. They change repository settings only; **no secrets** are read or written. Each block can
-be run again safely (it creates what is missing and leaves what is already right), and each has a
-read-only check. REST endpoints as documented on docs.github.com (REST API: Actions variables, Actions
-permissions, Deployment environments, Deployment branch policies, Repository rules), checked
-2026-12-10.
+Run by the guild with `gh-guild` on 2026-12-10 (blocks 0 to 6) and read back with the checks below;
+the values read back are in the next table. They change repository settings only; **no secrets** are
+read or written. Each block can be run again safely (it creates what is missing and leaves what is
+already right), and each has a read-only check. REST endpoints as documented on docs.github.com (REST
+API: Actions variables, Actions permissions, Deployment environments, Deployment branch policies,
+Repository rules), checked 2026-12-10.
 
-Who runs which:
+All of them are within the delegation to the guild (delegation.md: the repository's Actions,
+environment, Releases and rulesets settings, 2026-12-10), and the guild runs all of them; nothing here
+is for the account owner. Rulesets 3 and 4 have no bypass, so they bind the account owner as well: no
+one can move or delete a `v*` tag, or force-push or delete `main`.
 
-| block | setting | who |
+| block | setting | read back on 2026-12-10 |
 |---|---|---|
-| 0 | read-only check of account and repository | the guild |
-| 1 | Actions variable `NPM_PUBLISH_MODE` | the guild (Actions settings are delegated) |
-| 2 | environment `npm`, deployments only from `v*` tags | the guild (environments are delegated) |
-| 3 | tag ruleset: `v*` tags cannot be moved or deleted | **not delegated** (see below) |
-| 4 | branch ruleset: `main` cannot be force-pushed or deleted | **not delegated** (see below) |
-| 5 | Actions: `GITHUB_TOKEN` read-only by default | the guild (Actions settings are delegated) |
-| 6 | Actions: require actions pinned to a full SHA (optional) | the guild (Actions settings are delegated) |
-
-The delegation to the guild covers the Actions, environment and Releases settings of the repository.
-Rulesets (3 and 4) protect branches and tags, which is none of those, and with no bypass they also
-bind the account owner. So the guild does not run 3 and 4: either the account owner runs them
-(optional; they are not needed for any release), or the delegation is extended to rulesets first,
-and then the guild runs them. Until then, the rules they would enforce are kept by practice: no
-force push to `main`, tags are never moved or deleted ("When something fails").
+| 0 | account and repository (read-only) | `r-hashi01`; `r-hashi01/learnts public admin=true` |
+| 1 | Actions variable `NPM_PUBLISH_MODE` | no Actions variables at all: unset, which means stage (nothing was written) |
+| 2 | environment `npm`, deployments only from `v*` tags | `npm custom_branch_policies=true protected_branches=false rules=["branch_policy"]`; one deployment branch policy, `tag v*` (id 70314638); no reviewers, no wait timer |
+| 3 | tag ruleset: `v*` tags cannot be moved or deleted | ruleset 29173216 `release tags v*`: target tag, active, include `["refs/tags/v*"]`, exclude `[]`, rules `["update","deletion"]`, bypass 0 |
+| 4 | branch ruleset: `main` cannot be force-pushed or deleted | ruleset 29173217 `main: no force push, no deletion`: target branch, active, include `["refs/heads/main"]`, rules `["non_fast_forward","deletion"]`, bypass 0; rules in force on `main` (`rules/branches/main`): `["non_fast_forward","deletion"]` |
+| 5 | Actions: `GITHUB_TOKEN` read-only by default | `read can_approve_pull_request_reviews=false` (already so; nothing was written) |
+| 6 | Actions: require actions pinned to a full SHA | `enabled=true allowed_actions=all sha_pinning_required=true` |
 
 ### How the guild runs them: `gh-guild`
 
 The guild's only way to GitHub is `gh-guild` (`~/.local/bin/gh-guild`, set up by the account owner;
-not yet usable by the guild's agents as of 2026-12-10, the owner is setting up the permissions). It
-wraps `gh` and:
+its source is `tools/gh-guild` in the guild's repository). It is a Python script: it asks `gh` only for
+the token of `r-hashi01` (`gh auth token -u r-hashi01`) and makes the HTTPS requests itself, because
+`gh` cannot verify TLS inside the Claude Code sandbox. The guild runs it **inside** the sandbox, with
+`api.github.com` in the command's allowed domains, and not outside.
 
-- always uses the token of `r-hashi01` (`gh auth token -u r-hashi01`), so the blocks need no account
-  check of their own and must not set `GH_TOKEN`;
-- accepts only the subcommands `api`, `variable`, `ruleset`, `repo`, `release`, `run`, `workflow`, and
-  only `r-hashi01`'s repositories (`repos/r-hashi01/…`, `-R r-hashi01/…`);
-- refuses `DELETE` (and the word `delete` as an argument), secrets, renames, visibility changes, and
-  a `PATCH` of the repository itself;
-- refuses anything that reads or writes files: `download`, `--output`/`-O`, `--dir`/`-D`, `@file`
-  arguments (`-F x=@file`, `--input file`); a request body is passed only as `--input -` on stdin;
-- runs outside the Claude Code sandbox (inside it, `gh` fails TLS verification).
+- It accepts only `gh-guild api <endpoint> [-X METHOD] [-f key=string] [-F key=typed] [-H 'Name: value'] [--input -] [--jq EXPR] [--paginate]`.
+  Other subcommands (`run`, `variable`, `ruleset`, `repo`, …) and other options (`--silent`, `-i`, …)
+  are refused. The answer goes to stdout, filtered by `--jq` when given.
+- It always acts as `r-hashi01`, and only on `r-hashi01`'s repositories (`repos/r-hashi01/…`; besides
+  that only `GET user`, and creating a public repository). So the blocks need no account check of
+  their own and must not set `GH_TOKEN`.
+- It refuses `DELETE`; changing the repository itself (rename, visibility, archive, transfer);
+  secrets; `@file` arguments (a request body is passed only as `--input -` on stdin); and downloads:
+  zipballs and tarballs, artifact zips, and every endpoint that ends in `/logs`, which includes **job
+  and run logs** (`actions/jobs/<id>/logs`; refused with `gh-guild: not allowed: downloads`). Runs are
+  read through annotations instead ("Reading a run").
+- Answers larger than a few KB can be cut off (`http.client.IncompleteRead`; nothing on stdout, exit
+  status 1). Keep `per_page` small, narrow the output with `--jq`, and run a read again when it is cut
+  off. A write (`POST`, `PUT`, `PATCH`) is not repeated blindly: run its read-only check first.
 
-The guild runs blocks 0, 1, 2, 5 and 6 below as they are written (each line is a `gh-guild` command;
-the blocks with more than one step run in a subshell with `set -eu`, so they stop at the first
-failing command). Because `DELETE` is refused, block 1 sets a leftover `NPM_PUBLISH_MODE` to `stage`
-(the same as unset) instead of deleting it.
+The guild runs the blocks below as they are written (each line is a `gh-guild` command; the blocks
+with more than one step run in a subshell with `set -eu`, so they stop at the first failing command).
+Because `DELETE` is refused, block 1 sets a leftover `NPM_PUBLISH_MODE` to `stage` (the same as unset)
+instead of deleting it.
 
 **0. Account and repository** (read-only)
 
@@ -576,25 +659,28 @@ The workflow stages when the variable is unset, so nothing needs to be set for m
 leftover value is there:
 
 ```sh
-gh-guild api repos/r-hashi01/learnts/actions/variables --jq '.variables[] | "\(.name)=\(.value)"'
+gh-guild api repos/r-hashi01/learnts/actions/variables --jq '.total_count, (.variables[] | "\(.name)=\(.value)")'
 ```
 
-It prints nothing, or only `NPM_PUBLISH_MODE=stage` / `NPM_PROVENANCE=true`. If `NPM_PUBLISH_MODE` has
-any other value, or to make the choice explicit anyway, set it to `stage` (creates or updates):
+It prints `0` (2026-12-10), or the number of variables followed by them, which may only be
+`NPM_PUBLISH_MODE=stage` / `NPM_PROVENANCE=true`. If `NPM_PUBLISH_MODE` has any other value, or to
+make the choice explicit anyway, set it to `stage` (creates or updates):
 
 ```sh
 (
   set -eu
-  if gh-guild api repos/r-hashi01/learnts/actions/variables/NPM_PUBLISH_MODE --silent 2>/dev/null; then
+  if gh-guild api repos/r-hashi01/learnts/actions/variables/NPM_PUBLISH_MODE --jq .name >/dev/null 2>&1; then
     gh-guild api -X PATCH repos/r-hashi01/learnts/actions/variables/NPM_PUBLISH_MODE -f name=NPM_PUBLISH_MODE -f value=stage
   else
     gh-guild api -X POST repos/r-hashi01/learnts/actions/variables -f name=NPM_PUBLISH_MODE -f value=stage
   fi
-  gh-guild api repos/r-hashi01/learnts/actions/variables --jq '.variables[] | "\(.name)=\(.value)"'
+  gh-guild api repos/r-hashi01/learnts/actions/variables --jq '.total_count, (.variables[] | "\(.name)=\(.value)")'
 )
 ```
 
-(Deleting the variable instead needs the account owner, or plain `gh` with the token of `r-hashi01`.)
+(`gh-guild` cannot delete the variable; `stage` is the same as unset.) If the first read is cut off,
+the block takes the `POST` branch, which fails with HTTP 409 when the variable exists and stops the
+block; run it again.
 
 **2. Environment `npm`: deployments only from `v*` tags**
 
@@ -609,10 +695,10 @@ is; then adds the tag rule `v*`, unless it is already there:
   if [ "$(gh-guild api repos/r-hashi01/learnts/environments/npm --jq '.deployment_branch_policy.custom_branch_policies' 2>/dev/null || true)" = true ]; then
     :
   else
-    printf '%s\n' '{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}' | gh-guild api -X PUT repos/r-hashi01/learnts/environments/npm --input -
+    printf '%s\n' '{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}' | gh-guild api -X PUT repos/r-hashi01/learnts/environments/npm --input - --jq .name
   fi
   if [ -z "$(gh-guild api repos/r-hashi01/learnts/environments/npm/deployment-branch-policies --jq '.branch_policies[] | select(.type == "tag" and .name == "v*") | .id')" ]; then
-    gh-guild api -X POST repos/r-hashi01/learnts/environments/npm/deployment-branch-policies -f name='v*' -f type=tag
+    gh-guild api -X POST repos/r-hashi01/learnts/environments/npm/deployment-branch-policies -f name='v*' -f type=tag --jq '"\(.id) \(.type) \(.name)"'
   fi
 )
 ```
@@ -622,39 +708,25 @@ yet restricted; if the environment already exists with a wait timer or reviewers
 first (the docs do not say whether `PUT` keeps fields it is not sent). Check (read-only):
 
 ```sh
-gh-guild api repos/r-hashi01/learnts/environments/npm --jq '"\(.name) custom_branch_policies=\(.deployment_branch_policy.custom_branch_policies) rules=\([.protection_rules[]?.type])"'
-gh-guild api repos/r-hashi01/learnts/environments/npm/deployment-branch-policies --jq '.branch_policies[] | "\(.type) \(.name)"'
+gh-guild api repos/r-hashi01/learnts/environments/npm --jq '"\(.name) custom_branch_policies=\(.deployment_branch_policy.custom_branch_policies) protected_branches=\(.deployment_branch_policy.protected_branches) rules=\([.protection_rules[]?.type])"'
+gh-guild api repos/r-hashi01/learnts/environments/npm/deployment-branch-policies --jq '.branch_policies[] | "\(.id) \(.type) \(.name)"'
 ```
 
-It prints `npm custom_branch_policies=true rules=["branch_policy"]`, then exactly one line `tag v*`.
+It prints `npm custom_branch_policies=true protected_branches=false rules=["branch_policy"]`, then
+exactly one line, `70314638 tag v*`.
 
-**3. Tag ruleset: `v*` tags cannot be updated (moved, force-pushed) or deleted** (not delegated; see above)
+**3. Tag ruleset: `v*` tags cannot be updated (moved, force-pushed) or deleted**
 
-**4. Branch ruleset: `main` cannot be force-pushed or deleted** (not delegated; see above)
-
-Blocks 3 and 4, and their check, are for the account owner, with plain `gh` (2.40 or later, for
-`gh auth token --user`), logged in to github.com as `r-hashi01` among its accounts (`gh auth status`).
-**The default gh account on this machine is someone else**, so each block runs in a subshell
-`( … )` that first takes the token of `r-hashi01` once, stops if there is none or if it is not
-`r-hashi01` (otherwise gh would silently fall back to the default account), and exits at the first
-failing command (`set -eu`); nothing outside the block changes. The token needs admin on
-`r-hashi01/learnts` (classic token or OAuth: the `repo` scope). The blocks have no comments and can
-be pasted into Terminal (zsh or bash), one block at a time. A block that stops prints `stop: …` or
-gh's error, and changes nothing after that point. If the delegation is extended to rulesets, the
-guild runs the same blocks with `gh-guild` in place of `gh` and without the first two lines inside
-the subshell.
-
-Block 3. Creating tags stays allowed. No bypass: the rule binds the repository owner too. If the
-listing fails, `set -e` stops the block before anything is created.
+Creating tags stays allowed. No bypass: the rule binds the repository owner too. The block creates the
+ruleset, or puts the same content into the existing one of that name. If the listing fails, `set -e`
+stops the block before anything is created.
 
 ```sh
 (
   set -eu
-  GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01" >&2; exit 1; }
-  id="$(gh api 'repos/r-hashi01/learnts/rulesets?targets=tag&includes_parents=false&per_page=100' --jq '.[] | select(.name == "release tags v*") | .id')"
+  id="$(gh-guild api 'repos/r-hashi01/learnts/rulesets?targets=tag&includes_parents=false&per_page=100' --jq '.[] | select(.name == "release tags v*") | .id')"
   if [ -z "$id" ]; then method=POST; url=repos/r-hashi01/learnts/rulesets; else method=PUT; url="repos/r-hashi01/learnts/rulesets/$id"; fi
-  gh api -X "$method" "$url" --input - <<'JSON'
+  gh-guild api -X "$method" "$url" --input - --jq '"\(.id) \(.target) \(.enforcement) \(.name)"' <<'JSON'
 {
   "name": "release tags v*",
   "target": "tag",
@@ -667,16 +739,16 @@ JSON
 )
 ```
 
-Block 4. Normal (fast-forward) pushes to `main` stay allowed. No bypass.
+**4. Branch ruleset: `main` cannot be force-pushed or deleted**
+
+Normal (fast-forward) pushes to `main` stay allowed. No bypass.
 
 ```sh
 (
   set -eu
-  GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01" >&2; exit 1; }
-  id="$(gh api 'repos/r-hashi01/learnts/rulesets?targets=branch&includes_parents=false&per_page=100' --jq '.[] | select(.name == "main: no force push, no deletion") | .id')"
+  id="$(gh-guild api 'repos/r-hashi01/learnts/rulesets?targets=branch&includes_parents=false&per_page=100' --jq '.[] | select(.name == "main: no force push, no deletion") | .id')"
   if [ -z "$id" ]; then method=POST; url=repos/r-hashi01/learnts/rulesets; else method=PUT; url="repos/r-hashi01/learnts/rulesets/$id"; fi
-  gh api -X "$method" "$url" --input - <<'JSON'
+  gh-guild api -X "$method" "$url" --input - --jq '"\(.id) \(.target) \(.enforcement) \(.name)"' <<'JSON'
 {
   "name": "main: no force push, no deletion",
   "target": "branch",
@@ -694,23 +766,21 @@ Check 3 and 4 (read-only; exactly one ruleset of each name):
 ```sh
 (
   set -eu
-  GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01" >&2; exit 1; }
-  gh api 'repos/r-hashi01/learnts/rulesets?includes_parents=false&per_page=100' --jq '.[] | "\(.id) \(.target) \(.enforcement) \(.name)"'
-  for id in $(gh api 'repos/r-hashi01/learnts/rulesets?includes_parents=false&per_page=100' --jq '.[].id'); do
-    gh api "repos/r-hashi01/learnts/rulesets/$id" --jq '"\(.name): include=\(.conditions.ref_name.include) rules=\([.rules[].type]) bypass=\(.bypass_actors | length)"'
+  gh-guild api 'repos/r-hashi01/learnts/rulesets?includes_parents=false&per_page=100' --jq '.[] | "\(.id) \(.target) \(.enforcement) \(.name)"'
+  for id in $(gh-guild api 'repos/r-hashi01/learnts/rulesets?includes_parents=false&per_page=100' --jq '.[].id'); do
+    gh-guild api "repos/r-hashi01/learnts/rulesets/$id" --jq '"\(.name): include=\(.conditions.ref_name.include) exclude=\(.conditions.ref_name.exclude) rules=\([.rules[].type]) bypass=\(.bypass_actors | length)"'
   done
-  gh api repos/r-hashi01/learnts/rules/branches/main --jq '[.[].type]'
+  gh-guild api repos/r-hashi01/learnts/rules/branches/main --jq '[.[].type] | tojson'
 )
 ```
 
-It prints (ids vary):
+It printed (2026-12-10; the order of the rulesets may differ):
 
 ```text
-<id> tag active release tags v*
-<id> branch active main: no force push, no deletion
-release tags v*: include=["refs/tags/v*"] rules=["update","deletion"] bypass=0
-main: no force push, no deletion: include=["refs/heads/main"] rules=["non_fast_forward","deletion"] bypass=0
+29173217 branch active main: no force push, no deletion
+29173216 tag active release tags v*
+main: no force push, no deletion: include=["refs/heads/main"] exclude=[] rules=["non_fast_forward","deletion"] bypass=0
+release tags v*: include=["refs/tags/v*"] exclude=[] rules=["update","deletion"] bypass=0
 ["non_fast_forward","deletion"]
 ```
 
@@ -776,17 +846,17 @@ It prints `enabled=true allowed_actions=all sha_pinning_required=true`.
 
 ### Candidates for the next workflow change
 
-Not in 0.1.2: the workflows and release scripts of 0.1.2 are the inspected ones (f0ca708) and stay as
-they are until the next change, which is inspected with the next patch version.
+0.1.2's release commit changes the workflows and release scripts in two places after the inspected
+`f0ca708`, only so that the guild can read a run through annotations (`gh-guild` cannot read job
+logs): `scripts/release/pack.mjs` prints the content sha256 and the notice `pack values` (in CI's
+`check (Node 24)` and in the Release run's `verify`), and the publish job's notice `staged, not
+public` carries the stage id (or `none`), shasum, commit and dist-tag. Nothing else changed; these wait
+for a later version:
 
-- `scripts/release/pack.mjs` also prints the content sha256 (`gzip -dc | sha256`, i.e. of the
-  uncompressed tar) to the log, the job summary and a `::notice`, so CI's value can be compared with
-  "Inspected values" directly.
-- The publish job puts the stage id, the shasum and the content sha256 into its `::notice`
-  (annotations can be read through the REST API; summaries cannot, see "Reading a run").
 - The publish job's approval commands in the summary become the same block as "Approving a staged
   version" (no comments, content check, approve only behind the checks).
 - The first-publish summary stops saying the hand-made tarball must match "every value": the commit,
   file count and content must, the gzip bytes need not ("Inspected values").
 - `npm stage publish` / `npm publish` run with `--loglevel verbose`, so a failed OIDC token exchange
-  shows its reason in the log ("When something fails").
+  shows its reason in the log ("When something fails"). The guild cannot read logs, so this helps
+  only whoever reads the run's page.

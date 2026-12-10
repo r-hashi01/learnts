@@ -4,16 +4,23 @@
 //   - name and version equal package.json (and $VERSION, when set: the release tag's version);
 //   - the file name is the one npm derives from the name (@scope/name -> scope-name-<version>.tgz);
 //   - every "exports" target is in the tarball (a missing dist/ would otherwise ship silently).
+// Also prints the content sha256: the sha256 of the uncompressed tar, the same value as
+// `gzip -dc <tgz> | shasum -a 256`. The gzip bytes (and so shasum and integrity) depend on the zlib of
+// the Node that ran npm; the content does not (RELEASING.md, "Inspected values").
 // Run it after `npm run check` (which builds dist/): `npm pack` does not build.
 //
 //   node scripts/release/pack.mjs
 //
-// Writes tarball, name, version, shasum, integrity, files, size to $GITHUB_OUTPUT and a table to
-// $GITHUB_STEP_SUMMARY when those are set. Node >= 18, no dependencies. Accepts the `npm pack --json`
-// output of npm <= 11 (an array) and npm >= 12 (an object keyed by package name).
+// Writes tarball, name, version, shasum, integrity, files, size, content to $GITHUB_OUTPUT and a table
+// to $GITHUB_STEP_SUMMARY when those are set. On GitHub Actions (GITHUB_ACTIONS=true) it also prints one
+// annotation, which can be read through the REST API (check-runs/<job id>/annotations):
+//   ::notice title=pack values::commit=<GITHUB_SHA> tarball=<file> files=<n> size=<bytes> shasum=<sha1> content=<sha256> integrity=<sri>
+// Node >= 18, no dependencies. Accepts the `npm pack --json` output of npm <= 11 (an array) and
+// npm >= 12 (an object keyed by package name).
 import { execFileSync } from "node:child_process";
 import { readFileSync, appendFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
@@ -30,10 +37,13 @@ if (p.name !== pkg.name) problems.push(`packed name ${p.name} != package.json ${
 if (p.version !== pkg.version) problems.push(`packed version ${p.version} != package.json ${pkg.version}`);
 if (process.env.VERSION && p.version !== process.env.VERSION) problems.push(`packed version ${p.version} != release version ${process.env.VERSION}`);
 if (p.filename !== expectedFile) problems.push(`tarball file ${p.filename}, expected ${expectedFile}`);
+let content;
 if (!existsSync(p.filename)) problems.push(`tarball ${p.filename} not found`);
 else {
-  const sri = "sha512-" + createHash("sha512").update(readFileSync(p.filename)).digest("base64");
+  const bytes = readFileSync(p.filename);
+  const sri = "sha512-" + createHash("sha512").update(bytes).digest("base64");
   if (sri !== p.integrity) problems.push(`integrity of the file ${sri} != npm's ${p.integrity}`);
+  content = createHash("sha256").update(gunzipSync(bytes)).digest("hex");
 }
 const files = new Set(p.files.map((f) => f.path));
 const targets = Object.values(pkg.exports ?? {})
@@ -47,7 +57,7 @@ if (problems.length) {
 }
 
 const values = { tarball: p.filename, name: p.name, version: p.version, shasum: p.shasum,
-  integrity: p.integrity, files: p.entryCount, size: p.size };
+  integrity: p.integrity, files: p.entryCount, size: p.size, content };
 if (process.env.GITHUB_OUTPUT) {
   appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(values).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
 }
@@ -58,8 +68,16 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     `| commit | \`${process.env.GITHUB_SHA ?? "-"}\` |`,
     `| tarball | \`${p.filename}\`, ${p.entryCount} files, ${p.size} B |`,
     `| shasum (sha1) | \`${p.shasum}\` |`,
+    `| content sha256 (uncompressed tar) | \`${content}\` |`,
     `| integrity | \`${p.integrity}\` |`, ""].join("\n") + "\n");
 }
 console.log(`${p.filename}: ${p.entryCount} files, ${p.size} B`);
 console.log(`shasum    ${p.shasum}`);
 console.log(`integrity ${p.integrity}`);
+console.log(`content   ${content}`);
+if (process.env.GITHUB_ACTIONS === "true") {
+  // Workflow command: "%", CR and LF are escaped in the message; the title has none of ":", ",", "%".
+  const message = [`commit=${process.env.GITHUB_SHA ?? "-"}`, `tarball=${p.filename}`, `files=${p.entryCount}`,
+    `size=${p.size}`, `shasum=${p.shasum}`, `content=${content}`, `integrity=${p.integrity}`].join(" ");
+  console.log(`::notice title=pack values::${message.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")}`);
+}
