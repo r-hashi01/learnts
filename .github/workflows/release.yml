@@ -1,0 +1,201 @@
+# Release: pushing an annotated tag v<version> publishes that version to npm.
+#
+#   verify  (no credentials)  guard -> npm ci -> npm run check -> npm pack -> upload the tarball
+#   smoke   (no credentials)  install that tarball as a consumer on Node 18/20/22/24
+#   publish (OIDC only)       re-check the tarball's sha512 -> npm publish <tarball> -> read it back
+#
+# Only the publish job can mint an id-token, and it runs no project or dev-dependency code:
+# it publishes the exact tarball that verify built and smoke tested.
+# Authentication is npm Trusted Publishing (OIDC); no npm token is stored in this repository.
+# The trusted publisher on npmjs.com must name this file (release.yml) and environment "npm".
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables), all optional:
+#   NPM_PUBLISH_MODE  "publish" (default) or "stage": stage = `npm stage publish`, and a maintainer
+#                     approves the version with 2FA on npmjs.com before it goes live.
+#   NPM_PROVENANCE    "true" (default) or "false": provenance is requested explicitly so that a
+#                     provenance failure fails the publish instead of being skipped silently.
+#
+# See RELEASING.md for the procedure and for what to do when a step fails.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+# One run per tag; never cancel a release that has started. (A single shared group would
+# silently cancel a pending run when a third tag arrives.)
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # npm >= 11.5.1 for trusted publishing, >= 11.15.0 for `npm stage`; 12.x needs Node ^24.15.0.
+  NPM_VERSION: '12.2.3'
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.guard.outputs.version }}
+      dist_tag: ${{ steps.guard.outputs.dist_tag }}
+      tarball: ${{ steps.pack.outputs.tarball }}
+      integrity: ${{ steps.pack.outputs.integrity }}
+      shasum: ${{ steps.pack.outputs.shasum }}
+    steps:
+      # SHA-256 repository: actions/checkout >= v6.0.3 runs `git init --object-format=sha256`
+      # (it infers the format from the 64-hex GITHUB_SHA). fetch-depth 0 brings main and the
+      # annotated tag object so the guard can check both.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Release guard (tag, package.json, CHANGELOG, main, registry)
+        id: guard
+        run: node scripts/release/guard.mjs "$GITHUB_REF_NAME"
+      - run: npm ci
+      - name: npm run check (typecheck, type tests, vitest, build, dist checks)
+        run: npm run check
+      - name: Pack
+        id: pack
+        run: |
+          npm pack --json > pack.json
+          node - <<'JS'
+          const fs = require("node:fs");
+          const crypto = require("node:crypto");
+          const [p] = JSON.parse(fs.readFileSync("pack.json", "utf8"));
+          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const sri = "sha512-" + crypto.createHash("sha512").update(fs.readFileSync(p.filename)).digest("base64");
+          if (sri !== p.integrity) throw new Error(`integrity mismatch: ${sri} vs ${p.integrity}`);
+          if (p.name !== pkg.name || p.version !== process.env.VERSION) throw new Error(`packed ${p.name}@${p.version}, expected ${pkg.name}@${process.env.VERSION}`);
+          const files = new Set(p.files.map((f) => f.path));
+          const targets = Object.values(pkg.exports).flatMap((e) => typeof e === "string" ? [e] : Object.values(e)).map((t) => t.replace(/^\.\//, ""));
+          const missing = targets.filter((t) => !files.has(t));
+          if (missing.length) throw new Error(`exports targets missing from the tarball: ${missing.join(", ")}`);
+          const out = [`tarball=${p.filename}`, `integrity=${p.integrity}`, `shasum=${p.shasum}`].join("\n");
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, out + "\n");
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            `### ${p.name}@${p.version}`, "",
+            "| | |", "|---|---|",
+            `| commit | \`${process.env.GITHUB_SHA}\` |`,
+            `| tag | \`${process.env.GITHUB_REF_NAME}\` → dist-tag \`${process.env.DIST_TAG}\` |`,
+            `| tarball | \`${p.filename}\`, ${p.entryCount} files, ${p.size} B |`,
+            `| shasum | \`${p.shasum}\` |`,
+            `| integrity | \`${p.integrity}\` |`, ""].join("\n"));
+          console.log(out);
+          JS
+        env:
+          VERSION: ${{ steps.guard.outputs.version }}
+          DIST_TAG: ${{ steps.guard.outputs.dist_tag }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tarball
+          path: ${{ steps.pack.outputs.tarball }}
+          if-no-files-found: error
+          retention-days: 90
+
+  smoke:
+    name: smoke (Node ${{ matrix.node }})
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        node: ['18', '20', '22', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarball
+          path: tarball
+      - run: node scripts/release/smoke.mjs "tarball/$TARBALL"
+        env:
+          TARBALL: ${{ needs.verify.outputs.tarball }}
+
+  publish:
+    needs: [verify, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/learnts/v/${{ needs.verify.outputs.version }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TARBALL: ${{ needs.verify.outputs.tarball }}
+      INTEGRITY: ${{ needs.verify.outputs.integrity }}
+      VERSION: ${{ needs.verify.outputs.version }}
+      DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
+      PUBLISH_MODE: ${{ vars.NPM_PUBLISH_MODE || 'publish' }}
+      NPM_CONFIG_PROVENANCE: ${{ vars.NPM_PROVENANCE || 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarball
+          path: tarball
+      - name: Check the tarball is the one verify built
+        run: |
+          got="sha512-$(openssl dgst -sha512 -binary "tarball/$TARBALL" | base64 -w0)"
+          echo "built:      $INTEGRITY"
+          echo "downloaded: $got"
+          test "$got" = "$INTEGRITY"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          check-latest: true
+          package-manager-cache: false
+      - name: Install npm ${{ env.NPM_VERSION }}
+        run: |
+          npm install --global --no-audit --no-fund "npm@${NPM_VERSION}"
+          test "$(npm --version)" = "$NPM_VERSION"
+          echo "node $(node --version), npm $(npm --version)"
+      - name: Check settings
+        run: |
+          case "$PUBLISH_MODE" in publish|stage) ;; *) echo "::error::NPM_PUBLISH_MODE must be publish or stage, got '$PUBLISH_MODE'"; exit 1;; esac
+          case "$NPM_CONFIG_PROVENANCE" in true) ;; false) echo "::warning title=provenance off::NPM_PROVENANCE=false: ${VERSION} is published without provenance";; *) echo "::error::NPM_PROVENANCE must be true or false, got '$NPM_CONFIG_PROVENANCE'"; exit 1;; esac
+      - name: npm ${{ env.PUBLISH_MODE == 'stage' && 'stage publish' || 'publish' }} learnts@${{ env.VERSION }} (dist-tag ${{ env.DIST_TAG }})
+        run: |
+          # "latest" is npm's default; leaving --tag off keeps npm's own refusal to move latest
+          # to a lower version than the one already published (e.g. two releases racing).
+          tag_args=()
+          if [ "$DIST_TAG" != latest ]; then tag_args=(--tag "$DIST_TAG"); fi
+          if [ "$PUBLISH_MODE" = stage ]; then
+            npm stage publish "tarball/$TARBALL" --access public "${tag_args[@]}"
+          else
+            npm publish "tarball/$TARBALL" --access public "${tag_args[@]}"
+          fi
+      - name: Read the published version back from the registry
+        if: env.PUBLISH_MODE == 'publish'
+        run: node scripts/release/verify-published.mjs learnts "$VERSION" "$INTEGRITY" "$NPM_CONFIG_PROVENANCE"
+      - name: Summary
+        run: |
+          {
+            if [ "$PUBLISH_MODE" = stage ]; then
+              echo "learnts@${VERSION} is **staged** (dist-tag \`${DIST_TAG}\`). Approve it with 2FA: npmjs.com > Staged Packages, or \`npm stage approve <stage-id>\`."
+            else
+              echo "Published learnts@${VERSION} (dist-tag \`${DIST_TAG}\`, provenance ${NPM_CONFIG_PROVENANCE}): https://www.npmjs.com/package/learnts/v/${VERSION}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

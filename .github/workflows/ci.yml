@@ -1,0 +1,83 @@
+# CI for every push to main and every pull request.
+# - check:   the full `npm run check` (typecheck, type tests, vitest, build, dist checks) on the
+#            Node lines the dev toolchain supports (vite 7 needs Node ^20.19 || >=22.12).
+# - smoke:   the packed tarball, installed as a consumer would, on every Node line that
+#            package.json "engines" promises (>=18), including 18 where the dev toolchain cannot run.
+#
+# The repository uses SHA-256 object IDs. actions/checkout supports that from v6.0.3
+# (actions/checkout#2439); it is pinned below by the commit of v7.0.1.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20', '22', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show repository object format
+        run: |
+          echo "object format: $(git rev-parse --show-object-format)"
+          echo "HEAD:          $(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: Pack
+        if: matrix.node == '24'
+        run: |
+          npm pack --json > pack.json
+          node -p '(([p]) => p.filename + ": " + p.entryCount + " files, " + p.size + " B, shasum " + p.shasum)(require("./pack.json"))'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.node == '24'
+        with:
+          name: package-tarball
+          path: learnts-*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke:
+    name: smoke (Node ${{ matrix.node }})
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['18', '20', '22', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-tarball
+          path: tarball
+      - run: node scripts/release/smoke.mjs tarball/learnts-*.tgz
