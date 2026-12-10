@@ -2,5 +2,5 @@
   "_comment": "Decisions that the tests depend on. Owner of each value is noted; the inspector only records it.",
   "trainTestSplitReproducesSklearnIndices": true,
   "_trainTestSplitReproducesSklearnIndices": "Case open question 2 (decided by the 棟梁 with the client). true: shuffled indices must equal sklearn 1.6.1 (numpy RandomState MT19937) for the same randomState. false: only sizes, partition, stratified counts and seed reproducibility are required. null: undecided (the decision test fails).",
-  "_decidedBy": "棟梁 2026-12-10: true. machine-learning ported numpy legacy RandomState (MT19937) and ShuffleSplit/StratifiedShuffleSplit. Pending client confirmation."
+  "_decidedBy": "棟梁 2026-12-10: true. machine-learning ported numpy legacy RandomState (MT19937) and ShuffleSplit/StratifiedShuffleSplit. The client delegated this decision to the 棟梁 (2026-12-10); final."
 }

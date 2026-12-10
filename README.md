@@ -81,3 +81,7 @@ v0.1 limits: regression targets are 1-D, `fit` takes no `sampleWeight`, Logistic
 npm install
 npm run check   # typecheck, type tests, unit + conformance tests, build, distribution checks
 ```
+
+## License
+
+BSD-3-Clause. See [LICENSE](LICENSE).

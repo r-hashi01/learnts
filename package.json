@@ -2,7 +2,26 @@
   "name": "learnts",
   "version": "0.1.0",
   "description": "A typed, dependency-free TypeScript take on parts of scikit-learn: preprocessing, linear models, metrics.",
-  "license": "MIT",
+  "license": "BSD-3-Clause",
+  "author": "r-hashi01",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/r-hashi01/learnts.git"
+  },
+  "homepage": "https://github.com/r-hashi01/learnts#readme",
+  "bugs": {
+    "url": "https://github.com/r-hashi01/learnts/issues"
+  },
+  "keywords": [
+    "machine-learning",
+    "scikit-learn",
+    "linear-regression",
+    "logistic-regression",
+    "preprocessing",
+    "metrics",
+    "typescript",
+    "esm"
+  ],
   "type": "module",
   "sideEffects": false,
   "engines": {
@@ -43,7 +62,8 @@
     "test:types": "tsc -p test-d/tsconfig.json --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm run test:types && npm test && npm run build && npm run check:dist",
-    "check:dist": "node scripts/check-dist.mjs"
+    "check:dist": "node scripts/check-dist.mjs",
+    "prepublishOnly": "npm run check"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
