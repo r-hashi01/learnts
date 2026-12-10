@@ -1,25 +1,31 @@
-# Release: pushing an annotated tag v<version> publishes that version to npm.
+# Release: pushing an annotated tag v<version> stages that version on npm (default) or publishes it.
 #
-#   verify        (no credentials)  guard -> npm ci -> npm run check -> pack -> upload the tarball
+#   verify        (no credentials)  settings check -> guard -> npm ci -> npm run check -> pack -> upload
 #   smoke         (no credentials)  install that tarball as a consumer on Node 18/20/22/24
-#   publish       (OIDC only)       re-check the tarball's sha512 -> npm publish <tarball> -> read it back
-#   first-publish (no credentials)  only when the package is not on the registry yet: publish is
-#                                   skipped, and the job summary lists the shasum / integrity that the
-#                                   npm account owner's hand-made tarball must match (RELEASING.md)
+#   publish       (OIDC only)       re-check the tarball's sha512 -> `npm stage publish <tarball>`
+#                                   (default) or `npm publish <tarball>`; nothing from the repository
+#                                   is checked out or run in this job
+#   read-back     (read-only)       direct mode only: read the version back from the registry and
+#                                   compare integrity and provenance (in stage mode this is done after
+#                                   the npm account owner approves; RELEASING.md)
+#   first-publish (no credentials)  only for FIRST_NPM_VERSION while the package is not on the registry:
+#                                   nothing is published; the job summary lists the values the npm
+#                                   account owner's hand-made tarball must match (RELEASING.md)
 #
-# Only the publish job can mint an id-token, and it runs no project or dev-dependency code:
-# it publishes the exact tarball that verify built and smoke tested.
 # Authentication is npm Trusted Publishing (OIDC); no npm token is stored in this repository.
-# A trusted publisher can only be configured for a package that already exists, so the first
-# version is published by hand; the guard detects that (registry 404) and the publish job is skipped.
 # The trusted publisher on npmjs.com must name this file (release.yml) and environment "npm".
 # The package name is always read from package.json.
 #
-# Repository variables (Settings > Secrets and variables > Actions > Variables), all optional:
-#   NPM_PUBLISH_MODE  "publish" (default) or "stage": stage = `npm stage publish`, and a maintainer
-#                     approves the version with 2FA on npmjs.com before it goes live.
-#   NPM_PROVENANCE    "true" (default) or "false": provenance is requested explicitly so that a
-#                     provenance failure fails the publish instead of being skipped silently.
+# Who makes a version public is decided on npm, not here: the trusted publisher of this package
+# allows `npm stage publish` only, so a run stages the version and it goes public only when the npm
+# account owner approves it with 2FA. The default below (stage) matches that. A repository variable
+# can change it (Settings > Secrets and variables > Actions > Variables), but only to values that
+# the trusted publisher also allows:
+#   NPM_PUBLISH_MODE  unset or "stage" (default): `npm stage publish`.
+#                     "publish": `npm publish` (refused by npm unless the trusted publisher also has
+#                     `npm publish` allowed). Any other value fails the run before anything is built.
+#   NPM_PROVENANCE    unset or "true" (default): provenance is requested explicitly, so a provenance
+#                     failure fails the publish instead of being skipped silently. "false": none.
 #
 # See RELEASING.md for the procedure and for what to do when a step fails.
 name: Release
@@ -37,6 +43,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # The only version that may be released while the package is not on the registry (it is published
+  # by hand, see first-publish). For any other version a registry 404 fails the guard.
+  FIRST_NPM_VERSION: '0.1.1'
   # npm >= 11.5.1 for trusted publishing, >= 11.15.0 for `npm stage`; 12.x needs Node ^24.15.0.
   # The tarball is checked against this sha512 before it is installed in the publish job
   # (from https://registry.npmjs.org/npm/<version> dist.integrity; update both together).
@@ -56,12 +65,33 @@ jobs:
       commit: ${{ steps.guard.outputs.commit }}
       object_format: ${{ steps.guard.outputs.object_format }}
       first_publish: ${{ steps.guard.outputs.first_publish }}
+      publish_mode: ${{ steps.settings.outputs.publish_mode }}
+      provenance: ${{ steps.settings.outputs.provenance }}
       tarball: ${{ steps.pack.outputs.tarball }}
       integrity: ${{ steps.pack.outputs.integrity }}
       shasum: ${{ steps.pack.outputs.shasum }}
       files: ${{ steps.pack.outputs.files }}
       size: ${{ steps.pack.outputs.size }}
     steps:
+      # Checked first, so a wrong value stops the run before anything is built.
+      - name: Release settings (NPM_PUBLISH_MODE, NPM_PROVENANCE)
+        id: settings
+        env:
+          PUBLISH_MODE: ${{ vars.NPM_PUBLISH_MODE || 'stage' }}
+          PROVENANCE: ${{ vars.NPM_PROVENANCE || 'true' }}
+        run: |
+          case "$PUBLISH_MODE" in
+            stage) echo "publish mode: stage (npm stage publish; the npm account owner approves with 2FA)";;
+            publish) echo "::notice title=direct publish::NPM_PUBLISH_MODE=publish: npm publish without a staging step (the trusted publisher must allow npm publish)";;
+            *) echo "::error::NPM_PUBLISH_MODE must be unset, stage or publish, got '$PUBLISH_MODE'"; exit 1;;
+          esac
+          case "$PROVENANCE" in
+            true) ;;
+            false) echo "::warning title=provenance off::NPM_PROVENANCE=false: this version is published without provenance";;
+            *) echo "::error::NPM_PROVENANCE must be unset, true or false, got '$PROVENANCE'"; exit 1;;
+          esac
+          echo "publish_mode=$PUBLISH_MODE" >> "$GITHUB_OUTPUT"
+          echo "provenance=$PROVENANCE" >> "$GITHUB_OUTPUT"
       # SHA-256 repository: actions/checkout >= v6.0.3 runs `git init --object-format=sha256`
       # (it infers the format from the 64-hex GITHUB_SHA). fetch-depth 0 brings main and the
       # annotated tag object so the guard can check both.
@@ -90,16 +120,24 @@ jobs:
           OBJECT_FORMAT: ${{ steps.guard.outputs.object_format }}
           DIST_TAG: ${{ steps.guard.outputs.dist_tag }}
           FIRST_PUBLISH: ${{ steps.guard.outputs.first_publish }}
+          PUBLISH_MODE: ${{ steps.settings.outputs.publish_mode }}
+          PROVENANCE: ${{ steps.settings.outputs.provenance }}
+          SHASUM: ${{ steps.pack.outputs.shasum }}
+          INTEGRITY: ${{ steps.pack.outputs.integrity }}
         run: |
           {
             echo "| | |"
             echo "|---|---|"
             echo "| tag | \`${GITHUB_REF_NAME}\` → dist-tag \`${DIST_TAG}\` |"
             echo "| object format | ${OBJECT_FORMAT} (commit \`${COMMIT}\`) |"
+            echo "| tarball shasum | \`${SHASUM}\` |"
+            echo "| tarball integrity | \`${INTEGRITY}\` |"
             if [ "$FIRST_PUBLISH" = true ]; then
               echo "| registry | package not found: **first publish, by hand**. The publish job will be skipped. |"
+            elif [ "$PUBLISH_MODE" = stage ]; then
+              echo "| registry | package exists: after smoke, the publish job runs \`npm stage publish\` (provenance ${PROVENANCE}); the npm account owner approves |"
             else
-              echo "| registry | package exists: the publish job runs after smoke |"
+              echo "| registry | package exists: after smoke, the publish job runs \`npm publish\` (provenance ${PROVENANCE}) |"
             fi
             echo
           } >> "$GITHUB_STEP_SUMMARY"
@@ -194,9 +232,12 @@ jobs:
     environment:
       name: npm
       url: https://www.npmjs.com/package/${{ needs.verify.outputs.name }}/v/${{ needs.verify.outputs.version }}
+    # contents: read as before (the token setup-node uses); there is no checkout in this job.
     permissions:
       contents: read
       id-token: write
+    outputs:
+      stage_id: ${{ steps.npm.outputs.stage_id }}
     env:
       NAME: ${{ needs.verify.outputs.name }}
       TARBALL: ${{ needs.verify.outputs.tarball }}
@@ -204,21 +245,16 @@ jobs:
       SHASUM: ${{ needs.verify.outputs.shasum }}
       VERSION: ${{ needs.verify.outputs.version }}
       DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
-      PUBLISH_MODE: ${{ vars.NPM_PUBLISH_MODE || 'publish' }}
-      NPM_CONFIG_PROVENANCE: ${{ vars.NPM_PROVENANCE || 'true' }}
+      COMMIT: ${{ needs.verify.outputs.commit }}
+      PUBLISH_MODE: ${{ needs.verify.outputs.publish_mode }}
+      NPM_CONFIG_PROVENANCE: ${{ needs.verify.outputs.provenance }}
+    # No checkout: this job runs no code from the repository, only the runner's tools and the npm
+    # installed below (sha512-checked). What it publishes is the tarball verify built and smoke tested.
     steps:
       - name: Check settings
         run: |
-          case "$PUBLISH_MODE" in publish|stage) ;; *) echo "::error::NPM_PUBLISH_MODE must be publish or stage, got '$PUBLISH_MODE'"; exit 1;; esac
-          case "$NPM_CONFIG_PROVENANCE" in true) ;; false) echo "::warning title=provenance off::NPM_PROVENANCE=false: ${VERSION} is published without provenance";; *) echo "::error::NPM_PROVENANCE must be true or false, got '$NPM_CONFIG_PROVENANCE'"; exit 1;; esac
-      # Non-cone sparse checkout: only scripts/release/. (Cone mode also brings every file at the
-      # repository root, e.g. a future .npmrc, which npm would read.)
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            /scripts/release/
-          sparse-checkout-cone-mode: false
+          case "$PUBLISH_MODE" in publish|stage) ;; *) echo "::error::publish mode '$PUBLISH_MODE'"; exit 1;; esac
+          case "$NPM_CONFIG_PROVENANCE" in true|false) ;; *) echo "::error::provenance '$NPM_CONFIG_PROVENANCE'"; exit 1;; esac
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-tarball
@@ -244,8 +280,10 @@ jobs:
           npm install --global --offline --no-audit --no-fund ./npm.tgz
           test "$(npm --version)" = "$NPM_VERSION"
           echo "node $(node --version), npm $(npm --version)"
-      # npm runs in an empty directory, so no project .npmrc or package.json can change what it does.
+      # npm runs in an empty directory, so no .npmrc or package.json can change what it does.
       - name: npm ${{ env.PUBLISH_MODE == 'stage' && 'stage publish' || 'publish' }} ${{ env.NAME }}@${{ env.VERSION }} (dist-tag ${{ env.DIST_TAG }})
+        id: npm
+        shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/publish" && cd "$RUNNER_TEMP/publish"
           # "latest" is npm's default; leaving --tag off keeps npm's own refusal to move latest
@@ -253,27 +291,90 @@ jobs:
           tag_args=()
           if [ "$DIST_TAG" != latest ]; then tag_args=(--tag "$DIST_TAG"); fi
           if [ "$PUBLISH_MODE" = stage ]; then
-            npm stage publish "$RUNNER_TEMP/tarball/$TARBALL" --access public "${tag_args[@]}"
+            # shell: bash runs with -o pipefail, so a failing npm fails the step despite the tee.
+            npm stage publish "$RUNNER_TEMP/tarball/$TARBALL" --access public "${tag_args[@]}" 2>&1 | tee "$RUNNER_TEMP/npm.log"
+            # npm prints "+ <name>@<version> (staged with id <uuid>)".
+            stage_id="$(sed -n 's/.*(staged with id \([0-9A-Fa-f-]\{36\}\)).*/\1/p' "$RUNNER_TEMP/npm.log" | head -n 1)"
+            echo "stage_id=${stage_id}" >> "$GITHUB_OUTPUT"
           else
             npm publish "$RUNNER_TEMP/tarball/$TARBALL" --access public "${tag_args[@]}"
           fi
-      - name: Read the published version back from the registry
-        if: env.PUBLISH_MODE == 'publish'
-        run: node scripts/release/verify-published.mjs "$NAME" "$VERSION" "$INTEGRITY" "$NPM_CONFIG_PROVENANCE"
       - name: Summary
+        env:
+          STAGE_ID: ${{ steps.npm.outputs.stage_id }}
+          REPO: ${{ github.repository }}
         run: |
+          if [ "$PUBLISH_MODE" = publish ]; then
+            echo "Published ${NAME}@${VERSION} (dist-tag \`${DIST_TAG}\`, provenance ${NPM_CONFIG_PROVENANCE}); the read-back job checks it." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          sid="${STAGE_ID:-<stage-id>}"
+          prov_args=""
+          if [ "$NPM_CONFIG_PROVENANCE" = true ]; then
+            prov_args=" --repo ${REPO} --commit ${COMMIT} --ref ${GITHUB_REF} --workflow .github/workflows/release.yml"
+          fi
           {
-            if [ "$PUBLISH_MODE" = stage ]; then
-              echo "${NAME}@${VERSION} is **staged** (dist-tag \`${DIST_TAG}\`), not yet public."
-              echo
-              echo "Before approving, check the staged tarball is this run's (shasum \`${SHASUM}\`):"
-              echo
-              echo "\`\`\`sh"
-              echo "npm stage list ${NAME}            # note the stage id of ${VERSION}"
-              echo "npm stage download <stage-id>     # then: shasum <downloaded .tgz>  ->  ${SHASUM}"
-              echo "npm stage approve <stage-id>      # 2FA; or npmjs.com > Staged Packages"
-              echo "\`\`\`"
-            else
-              echo "Published ${NAME}@${VERSION} (dist-tag \`${DIST_TAG}\`, provenance ${NPM_CONFIG_PROVENANCE}): https://www.npmjs.com/package/${NAME}/v/${VERSION}"
-            fi
+            echo "## ${NAME}@${VERSION} is staged, not public"
+            echo
+            echo "Nothing is public until the npm account owner approves it with 2FA (RELEASING.md, \"Approving a staged version\")."
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| stage id | \`${sid}\` |"
+            echo "| dist-tag | \`${DIST_TAG}\` |"
+            echo "| commit | \`${COMMIT}\` |"
+            echo "| shasum (must match) | \`${SHASUM}\` |"
+            echo "| integrity | \`${INTEGRITY}\` |"
+            echo "| provenance requested | ${NPM_CONFIG_PROVENANCE} |"
+            echo
+            echo "npm account owner, with npm 11.15.0 or later (\`npm --version\`; otherwise prefix each command with \`npx --yes npm@11.21.3\`):"
+            echo
+            echo "\`\`\`sh"
+            echo "npm stage list ${NAME}              # one entry: ${VERSION}, id ${sid}, shasum ${SHASUM}"
+            echo "npm stage download ${sid}"
+            echo "shasum ./*-${VERSION}-${sid}.tgz    # must print ${SHASUM}; otherwise: npm stage reject ${sid}"
+            echo "npm stage approve ${sid}           # 2FA; or npmjs.com > Staged Packages > Approve"
+            echo "\`\`\`"
+            echo
+            echo "Then (anyone, read-only):"
+            echo
+            echo "\`\`\`sh"
+            echo "node scripts/release/verify-published.mjs ${NAME} ${VERSION} ${INTEGRITY} ${NPM_CONFIG_PROVENANCE}${prov_args}"
+            echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$STAGE_ID" ]; then echo "::warning title=stage id not found::npm did not print a stage id; use npm stage list ${NAME}"; fi
+          echo "::notice title=staged, not public::${NAME}@${VERSION} is staged (shasum ${SHASUM}); approve with 2FA after checking (job summary)"
+
+  # Direct mode only. Runs the repository's read-back script, so it gets no id-token.
+  read-back:
+    needs: [verify, publish]
+    if: needs.verify.outputs.publish_mode == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      NAME: ${{ needs.verify.outputs.name }}
+      VERSION: ${{ needs.verify.outputs.version }}
+      INTEGRITY: ${{ needs.verify.outputs.integrity }}
+      COMMIT: ${{ needs.verify.outputs.commit }}
+      PROVENANCE: ${{ needs.verify.outputs.provenance }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/release/
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Read the published version back from the registry
+        run: |
+          args=()
+          if [ "$PROVENANCE" = true ]; then
+            args=(--repo "$GITHUB_REPOSITORY" --commit "$COMMIT" --ref "$GITHUB_REF" --workflow .github/workflows/release.yml)
+          fi
+          node scripts/release/verify-published.mjs "$NAME" "$VERSION" "$INTEGRITY" "$PROVENANCE" "${args[@]}"
+          echo "Read back ${NAME}@${VERSION}: integrity matches; provenance ${PROVENANCE}. https://www.npmjs.com/package/${NAME}/v/${VERSION}" >> "$GITHUB_STEP_SUMMARY"

@@ -10,10 +10,13 @@
 // The package name comes from package.json (scoped names such as @scope/name are fine).
 //
 // Outputs (to $GITHUB_OUTPUT): name, version, dist_tag, commit, object_format, and first_publish:
-//   "false"  the package exists on the registry: the workflow publishes this version;
-//   "true"   the registry answered 404 for the package: npm Trusted Publishing cannot be set up for
-//            a package that does not exist, so the workflow only verifies and smoke-tests, and the
-//            npm account owner publishes this first version by hand (RELEASING.md).
+//   "false"  the package exists on the registry: the workflow publishes (or stages) this version;
+//   "true"   the registry answered 404 for the package AND this version is FIRST_NPM_VERSION (env):
+//            npm Trusted Publishing cannot be set up for a package that does not exist, so the
+//            workflow only verifies and smoke-tests, and the npm account owner publishes this first
+//            version by hand (RELEASING.md).
+// A 404 for any other version fails the guard (the first version was never published by hand, or
+// the name in package.json is wrong); with FIRST_NPM_VERSION unset, every 404 fails.
 // If the registry cannot be reached or answers anything else, the guard fails: nothing is published.
 // Behind an HTTP proxy (HTTPS_PROXY), run with NODE_USE_ENV_PROXY=1 so fetch() uses it.
 import { execFileSync } from "node:child_process";
@@ -24,6 +27,7 @@ const offline = args.includes("--offline");
 const tag = args.find((a) => !a.startsWith("--")) ?? (process.env.GITHUB_REF ?? "").replace(/^refs\/tags\//, "");
 const releaseBranch = process.env.RELEASE_BRANCH || "main";
 const registry = (process.env.NPM_REGISTRY || "https://registry.npmjs.org").replace(/\/+$/, "");
+const firstNpmVersion = process.env.FIRST_NPM_VERSION || "";
 
 const problems = [];
 const fail = (msg) => problems.push(msg);
@@ -76,9 +80,14 @@ if (!offline && version) {
   let res;
   try { res = await fetch(url, { headers: { accept: "application/vnd.npm.install-v1+json" } }); }
   catch (e) { fail(`registry lookup failed (${url}): ${e.cause?.message ?? e.message}`); registryNote = "lookup failed"; }
-  if (res && res.status === 404) {
+  if (res && res.status === 404 && firstNpmVersion && version === firstNpmVersion) {
     firstPublish = "true";
     registryNote = `${pkg.name} is not on the registry yet: first publish, by hand (the workflow will not publish)`;
+  } else if (res && res.status === 404) {
+    registryNote = "404";
+    fail(`${pkg.name} is not on the registry (HTTP 404 for ${url}), and ${version} is not the first npm version ` +
+      `(FIRST_NPM_VERSION=${firstNpmVersion || "unset"}): publish ${firstNpmVersion || "the first version"} by hand first, ` +
+      "or check the name in package.json");
   } else if (res && res.ok) {
     firstPublish = "false";
     const doc = await res.json();
