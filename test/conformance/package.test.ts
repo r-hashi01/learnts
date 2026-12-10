@@ -1,25 +1,32 @@
 // The published package as a user gets it: built from src into a temporary directory (the repository's dist/ is not
-// used or touched), installed as node_modules/learnts of a throwaway consumer, then
+// used or touched), installed as node_modules/<name> of a throwaway consumer, where <name> is the `name` field of
+// package.json (so a rename is inspected under the new name, never a stale hard-coded one), then
 //   - imported from Node as ESM through every documented subpath,
 //   - type-checked by a consumer with NodeNext and with Bundler resolution, without @types/node,
 //   - bundled for the browser with esbuild, checked for Node built-ins and for tree-shaking, and run in a bare realm.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { REPO_ROOT } from "./_support/fixtures.js";
 
 const TSC = join(REPO_ROOT, "node_modules", "typescript", "bin", "tsc");
+/** The package name a user installs and imports: read from package.json, never hard-coded. */
+const NAME = (JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as { name: string }).name;
 const SUBPATHS: Record<string, string[]> = {
-  "learnts/preprocessing": ["StandardScaler", "MinMaxScaler"],
-  "learnts/model-selection": ["trainTestSplit", "trainTestSplitIndices"],
-  "learnts/linear-model": ["LinearRegression", "Ridge", "LogisticRegression"],
-  "learnts/metrics": ["meanSquaredError", "r2Score", "accuracyScore", "precisionScore", "recallScore", "f1Score", "confusionMatrix"],
+  "preprocessing": ["StandardScaler", "MinMaxScaler"],
+  "model-selection": ["trainTestSplit", "trainTestSplitIndices"],
+  "linear-model": ["LinearRegression", "Ridge", "LogisticRegression"],
+  "metrics": ["meanSquaredError", "r2Score", "accuracyScore", "precisionScore", "recallScore", "f1Score", "confusionMatrix"],
 };
 const ROOT_NAMES = ["LearntsError", "ValidationError", "NumericalError", ...Object.values(SUBPATHS).flat()];
+/** Import specifier of a subpath ("" for the root), e.g. `@scope/pkg/metrics`. */
+const spec = (sub: string) => (sub === "" ? NAME : `${NAME}/${sub}`);
+const js = (s: string) => JSON.stringify(s);
 
 let tmp = "";
 let pkgDir = "";
@@ -30,9 +37,9 @@ function walk(dir: string): string[] {
 }
 
 beforeAll(() => {
-  tmp = mkdtempSync(join(tmpdir(), "learnts-pkg-"));
+  tmp = realpathSync(mkdtempSync(join(tmpdir(), "learnts-pkg-"))); // real path: Node resolves symlinks (macOS /tmp)
   consumer = join(tmp, "consumer");
-  pkgDir = join(consumer, "node_modules", "learnts");
+  pkgDir = join(consumer, "node_modules", ...NAME.split("/"));
   mkdirSync(pkgDir, { recursive: true });
   execFileSync(process.execPath, [TSC, "-p", join(REPO_ROOT, "tsconfig.build.json"), "--outDir", join(pkgDir, "dist")], { stdio: "pipe" });
   const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as { files?: string[] };
@@ -46,13 +53,17 @@ afterAll(() => {
 });
 
 describe("package manifest", () => {
+  it("the inspected name is a valid npm name taken from package.json and is what gets installed", () => {
+    expect(NAME).toMatch(/^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/);
+    expect((JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as { name: string }).name).toBe(NAME);
+  });
   it("is ESM-only, side-effect free, with no runtime dependencies and existing export targets", () => {
     const pkg = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as Record<string, unknown>;
     expect(pkg.type).toBe("module");
     expect(pkg.sideEffects).toBe(false);
     expect(pkg.dependencies ?? {}).toEqual({});
     const exp = pkg.exports as Record<string, string | { types: string; import: string }>;
-    for (const sub of [".", ...Object.keys(SUBPATHS).map((s) => s.replace("learnts", "."))]) {
+    for (const sub of [".", ...Object.keys(SUBPATHS).map((s) => `./${s}`)]) {
       const t = exp[sub] as { types: string; import: string };
       expect(t, `exports["${sub}"]`).toBeDefined();
       expect(existsSync(join(pkgDir, t.types)), t.types).toBe(true);
@@ -67,26 +78,30 @@ describe("package manifest", () => {
 });
 
 describe("Node ESM", () => {
-  const listExports = (spec: string) =>
-    JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(spec)}); console.log(JSON.stringify(Object.keys(m).sort()))`], { cwd: consumer, encoding: "utf8" })) as string[];
-  it("learnts (root) exports everything", () => {
-    const keys = listExports("learnts");
+  const listExports = (s: string) =>
+    JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", `const m = await import(${js(s)}); console.log(JSON.stringify(Object.keys(m).sort()))`], { cwd: consumer, encoding: "utf8" })) as string[];
+  it(`${NAME} (root) resolves to the installed build and exports everything`, () => {
+    const url = execFileSync(process.execPath, ["--input-type=module", "-e", `console.log(import.meta.resolve(${js(NAME)}))`], { cwd: consumer, encoding: "utf8" }).trim();
+    expect(url).toBe(pathToFileURL(join(pkgDir, "dist", "index.js")).href);
+    const keys = listExports(NAME);
     for (const k of ROOT_NAMES) expect(keys).toContain(k);
     expect(keys.filter((k) => k.startsWith("Fitted"))).toEqual([]);
   });
-  for (const [spec, names] of Object.entries(SUBPATHS)) {
-    it(`${spec} exports ${names.join(", ")}`, () => {
-      const keys = listExports(spec);
+  for (const [sub, names] of Object.entries(SUBPATHS)) {
+    it(`${spec(sub)} exports ${names.join(", ")}`, () => {
+      const keys = listExports(spec(sub));
       for (const k of names) expect(keys).toContain(k);
     });
   }
-  it("CommonJS require is not offered (ESM only)", () => {
-    expect(() => execFileSync(process.execPath, ["-e", "require('learnts')"], { cwd: consumer, stdio: "pipe" })).toThrow();
+  it("CommonJS require is not offered (ESM only): the package is found but exports no require condition", () => {
+    // The error code tells "found, but not offered to require" apart from MODULE_NOT_FOUND (a wrong name).
+    const code = execFileSync(process.execPath, ["-e", `try { require(${js(NAME)}); console.log("LOADED"); } catch (e) { console.log(e.code); }`], { cwd: consumer, encoding: "utf8" }).trim();
+    expect(["ERR_PACKAGE_PATH_NOT_EXPORTED", "ERR_REQUIRE_ESM"]).toContain(code);
   });
   it("works end to end in Node through the package entry points", () => {
     const out = execFileSync(process.execPath, ["--input-type=module", "-e", [
-      `import { LinearRegression } from "learnts/linear-model";`,
-      `import { accuracyScore } from "learnts/metrics";`,
+      `import { LinearRegression } from ${js(spec("linear-model"))};`,
+      `import { accuracyScore } from ${js(spec("metrics"))};`,
       `const m = new LinearRegression().fit([[0], [1], [2]], Float64Array.of(1, 3, 5));`,
       `console.log(JSON.stringify([m.predict([[3]])[0], accuracyScore([1, 0], [1, 1])]));`,
     ].join("\n")], { cwd: consumer, encoding: "utf8", stdio: "pipe" });
@@ -98,11 +113,11 @@ describe("Node ESM", () => {
 
 describe("consumer type checking", () => {
   const source = [
-    `import { LinearRegression, type FittedLinearRegression } from "learnts/linear-model";`,
-    `import { StandardScaler } from "learnts/preprocessing";`,
-    `import { accuracyScore } from "learnts/metrics";`,
-    `import { trainTestSplit } from "learnts/model-selection";`,
-    `import { ValidationError, LogisticRegression } from "learnts";`,
+    `import { LinearRegression, type FittedLinearRegression } from ${js(spec("linear-model"))};`,
+    `import { StandardScaler } from ${js(spec("preprocessing"))};`,
+    `import { accuracyScore } from ${js(spec("metrics"))};`,
+    `import { trainTestSplit } from ${js(spec("model-selection"))};`,
+    `import { ValidationError, LogisticRegression } from ${js(NAME)};`,
     `const X = [[1, 2], [3, 4], [5, 6]];`,
     `// @ts-expect-error predict before fit`,
     `new LinearRegression().predict(X);`,
@@ -146,25 +161,25 @@ describe("browser", () => {
     return r.outputFiles[0]!.text;
   };
   it("bundles for platform=browser (no Node built-in can be resolved there)", async () => {
-    const js = await bundle(`export * from "learnts";`, "esm");
-    expect(js.length).toBeGreaterThan(0);
+    const out = await bundle(`export * from ${js(NAME)};`, "esm");
+    expect(out.length).toBeGreaterThan(0);
   }, 60_000);
   it("tree-shakes: importing accuracyScore from the root pulls in no estimator code", async () => {
-    const js = await bundle(`import { accuracyScore } from "learnts"; globalThis.f = accuracyScore;`, "esm");
-    expect(js).toMatch(/accuracyScore/);
+    const out = await bundle(`import { accuracyScore } from ${js(NAME)}; globalThis.f = accuracyScore;`, "esm");
+    expect(out).toMatch(/accuracyScore/);
     for (const name of ["LinearRegression", "LogisticRegression", "Ridge", "StandardScaler", "MinMaxScaler", "trainTestSplit", "fitLogistic", "fitLeastSquares"]) {
-      expect(js, name).not.toMatch(new RegExp(`\\b${name}\\b`));
+      expect(out, name).not.toMatch(new RegExp(`\\b${name}\\b`));
     }
   }, 60_000);
   it("the full bundle loads in a bare JS realm (no Node or DOM globals)", async () => {
-    const js = await bundle(`export * from "learnts";`, "iife");
+    const out = await bundle(`export * from ${js(NAME)};`, "iife");
     const ctx: Record<string, unknown> = {};
-    runInNewContext(js, ctx);
+    runInNewContext(out, ctx);
     expect(typeof (ctx.learnts as Record<string, unknown>).LinearRegression).toBe("function");
   }, 60_000);
   it("computes in a bare JS realm (no Node or DOM globals)", async () => {
-    const js = await bundle(`export * from "learnts";`, "iife");
-    const out = runInNewContext(`${js}
+    const code = await bundle(`export * from ${js(NAME)};`, "iife");
+    const out = runInNewContext(`${code}
       const m = new learnts.LinearRegression().fit([[0], [1], [2]], [1, 3, 5]);
       [m.predict([[3]])[0], learnts.accuracyScore([1, 0], [1, 1]), new learnts.StandardScaler().fit([[0], [2]]).transform([[2]])[0][0]];`, {}) as number[];
     expect(out[0]).toBeCloseTo(7, 12);

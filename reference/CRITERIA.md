@@ -138,7 +138,7 @@ L5（内部の整合）: 行の和が 1（1e-12·K 以内）、各要素が [0, 
 | fit 済みは別の型で読み取り専用 | 同じファイル（代入、push、fitted 型の fit、Fitted* を値として使う、がすべて型エラー）。実行時は Fitted* を値として export しないこと、fit 前のインスタンスが predict などを持たないこと |
 | `number[][]`、readonly の行、`Float64Array[]`、`DenseMatrix`、`Float64Array` と `Int32Array` の y をそのまま渡せる | 型は api-types、実行時は各適合テストの「all input forms give identical results」 |
 | ラベルの型が fit から predict へ流れる | api-types（`"spam" \| "ham"`、Float64Array → number） |
-| Node で ESM として動く | `package.test.ts`: src から一時ディレクトリにビルドし（リポジトリの dist は使わない）、`node_modules/learnts` として置いて、`learnts` と 4 つのサブパスを `import` し、エンドツーエンドで計算する。`require` は失敗する |
+| Node で ESM として動く | `package.test.ts`: src から一時ディレクトリにビルドし（リポジトリの dist は使わない）、package.json の `name`（0.1.1 からは `@r-hashi01/learnts`。テストに名前を書き込まず、package.json から読む）で `node_modules/<name>` として置いて、`<name>` が置いたビルドの `dist/index.js` に解決することを確かめ、`<name>` と 4 つのサブパスを `import` し、エンドツーエンドで計算する。`require` は失敗する。型検査とブラウザの束ねも同じ名前で行う |
 | ブラウザで動く | 同: esbuild で `platform: "browser"` で束ね（Node の組み込みは解決できない）、Node のグローバルも DOM もない素の realm（`vm.runInNewContext`）で読み込んで計算する。ビルド後の JS と d.ts に Node の組み込み、`require`、`process`、`Buffer`、DOM の参照がないこと |
 | 使う部分だけ取り込める | 同: ルートから `accuracyScore` だけを import して束ねた結果に、推定器のコードが入らないこと。package.json が `type: module`、`sideEffects: false`、依存なし、exports の先が存在する |
 | 利用者の型検査 | 同: 利用者のプロジェクトを `NodeNext` と `Bundler` の 2 通り、strict、exactOptionalPropertyTypes、`lib: ES2022 + DOM`、`types: []`（@types/node なし）、`skipLibCheck: false` で型検査する |
