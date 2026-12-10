@@ -4,9 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
-## [0.1.0] - 2026-12-10
+## [0.1.1] - 2026-12-10
 
-First release.
+First release on npm.
+
+### Changed
+
+- The npm package is `@r-hashi01/learnts`. npm refuses the unscoped name `learnts` as too similar to the
+  existing package `learn_ts`, so 0.1.0 was tagged in git but never published to npm. Import paths are
+  `@r-hashi01/learnts`, `@r-hashi01/learnts/preprocessing`, and so on. The code is the same as 0.1.0.
+
+## [0.1.0] - 2026-12-10 (git tag only, not published to npm)
+
+First tagged version.
 
 ### Added
 

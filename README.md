@@ -4,13 +4,17 @@ A small, typed, dependency-free TypeScript take on part of scikit-learn: preproc
 and metrics. Runs in Node and in browsers, ships as ES modules, and lets you import only what you use.
 
 Not affiliated with the scikit-learn project. Numerical results are checked against a pinned scikit-learn
-(see `reference/`).
+(see [`reference/`](https://github.com/r-hashi01/learnts/tree/main/reference)).
+
+```sh
+npm install @r-hashi01/learnts
+```
 
 ```ts
-import { StandardScaler } from "learnts/preprocessing";
-import { LogisticRegression } from "learnts/linear-model";
-import { trainTestSplit } from "learnts/model-selection";
-import { accuracyScore } from "learnts/metrics";
+import { StandardScaler } from "@r-hashi01/learnts/preprocessing";
+import { LogisticRegression } from "@r-hashi01/learnts/linear-model";
+import { trainTestSplit } from "@r-hashi01/learnts/model-selection";
+import { accuracyScore } from "@r-hashi01/learnts/metrics";
 
 const X = [[5.1, 3.5], [4.9, 3.0], [6.7, 3.1], [6.3, 2.5] /* ... */];
 const y = ["setosa", "setosa", "versicolor", "versicolor" /* ... */] as const;
@@ -69,11 +73,11 @@ v0.1 limits: regression targets are 1-D, `fit` takes no `sampleWeight`, Logistic
 
 | Entry point | Exports |
 |---|---|
-| `learnts/preprocessing` | `StandardScaler`, `MinMaxScaler` |
-| `learnts/model-selection` | `trainTestSplit`, `trainTestSplitIndices` |
-| `learnts/linear-model` | `LinearRegression`, `Ridge`, `LogisticRegression` |
-| `learnts/metrics` | `meanSquaredError`, `r2Score`, `accuracyScore`, `precisionScore`, `recallScore`, `f1Score`, `confusionMatrix` |
-| `learnts` | everything above |
+| `@r-hashi01/learnts/preprocessing` | `StandardScaler`, `MinMaxScaler` |
+| `@r-hashi01/learnts/model-selection` | `trainTestSplit`, `trainTestSplitIndices` |
+| `@r-hashi01/learnts/linear-model` | `LinearRegression`, `Ridge`, `LogisticRegression` |
+| `@r-hashi01/learnts/metrics` | `meanSquaredError`, `r2Score`, `accuracyScore`, `precisionScore`, `recallScore`, `f1Score`, `confusionMatrix` |
+| `@r-hashi01/learnts` | everything above |
 
 ## Development
 

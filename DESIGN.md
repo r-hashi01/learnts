@@ -6,7 +6,8 @@ Case record: /Users/ryusei/Documents/others/smeister/cases/001-sklearn-ts.md
 ## Public API rules
 
 - ESM only, zero runtime dependencies, `sideEffects: false`. Subpath entry points:
-  `learnts`, `learnts/preprocessing`, `learnts/model-selection`, `learnts/linear-model`, `learnts/metrics`.
+  `@r-hashi01/learnts` and its `/preprocessing`, `/model-selection`, `/linear-model`, `/metrics` subpaths.
+  The npm name is scoped because npm refuses the unscoped `learnts` as too similar to `learn_ts`.
 - `src/` compiles with `lib: ["ES2022"]` and `types: []`: no Node built-ins, no DOM. This is what
   guarantees "runs in Node and browsers". Do not add `@types/node` usage under `src/`.
 - Names are camelCase versions of sklearn names (`fit_intercept` -> `fitIntercept`,

@@ -6,24 +6,25 @@ import { build } from "esbuild";
 import { readFile } from "node:fs/promises";
 
 const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+const NAME = pkg.name;
 const subpaths = Object.keys(pkg.exports).filter((k) => !k.endsWith(".json"));
 let failed = 0;
 const fail = (msg) => { failed++; console.error("FAIL", msg); };
 
 for (const sp of subpaths) {
-  const spec = sp === "." ? "learnts" : `learnts/${sp.slice(2)}`;
+  const spec = sp === "." ? NAME : `${NAME}/${sp.slice(2)}`;
   try {
     const mod = await import(spec);
     if (Object.keys(mod).length === 0) fail(`${spec}: no exports`);
   } catch (e) { fail(`${spec}: node import failed: ${e.message}`); }
 }
 
-// Resolve "learnts" and "learnts/<subpath>" through package.json "exports", as a consumer's bundler would.
+// Resolve NAME and "NAME/<subpath>" through package.json "exports", as a consumer's bundler would.
 const selfResolve = {
   name: "self-resolve",
   setup(b) {
-    b.onResolve({ filter: /^learnts(\/|$)/ }, (args) => {
-      const key = args.path === "learnts" ? "." : "./" + args.path.slice("learnts/".length);
+    b.onResolve({ filter: new RegExp(`^${NAME.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}(\\/|$)`) }, (args) => {
+      const key = args.path === NAME ? "." : "./" + args.path.slice(NAME.length + 1);
       const target = pkg.exports[key]?.import;
       if (!target) return { errors: [{ text: `"${args.path}" is not exported` }] };
       return { path: new URL("../" + target, import.meta.url).pathname };
@@ -41,17 +42,17 @@ async function bundle(contents) {
 }
 
 for (const sp of subpaths) {
-  const spec = sp === "." ? "learnts" : `learnts/${sp.slice(2)}`;
+  const spec = sp === "." ? NAME : `${NAME}/${sp.slice(2)}`;
   try { await bundle(`import * as m from "${spec}"; globalThis.m = m;`); }
   catch (e) { fail(`${spec}: browser bundle failed: ${e.message}`); }
 }
 
 // Tree-shaking: [entry import, identifiers that must NOT appear in the bundle]
 const shakeCases = [
-  [`import { r2Score } from "learnts/metrics"; globalThis.f = r2Score;`, ["LogisticRegression", "fitLogistic", "StandardScaler", "confusionMatrix"]],
-  [`import { r2Score } from "learnts"; globalThis.f = r2Score;`, ["LogisticRegression", "fitLogistic", "StandardScaler"]],
-  [`import { StandardScaler } from "learnts/preprocessing"; globalThis.f = StandardScaler;`, ["MinMaxScaler", "fitLeastSquares", "fitLogistic"]],
-  [`import { LinearRegression } from "learnts/linear-model"; globalThis.f = LinearRegression;`, ["fitLogistic", "LogisticRegression", "trainTestSplit"]],
+  [`import { r2Score } from "${NAME}/metrics"; globalThis.f = r2Score;`, ["LogisticRegression", "fitLogistic", "StandardScaler", "confusionMatrix"]],
+  [`import { r2Score } from "${NAME}"; globalThis.f = r2Score;`, ["LogisticRegression", "fitLogistic", "StandardScaler"]],
+  [`import { StandardScaler } from "${NAME}/preprocessing"; globalThis.f = StandardScaler;`, ["MinMaxScaler", "fitLeastSquares", "fitLogistic"]],
+  [`import { LinearRegression } from "${NAME}/linear-model"; globalThis.f = LinearRegression;`, ["fitLogistic", "LogisticRegression", "trainTestSplit"]],
 ];
 for (const [entry, banned] of shakeCases) {
   try {
