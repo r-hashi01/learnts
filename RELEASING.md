@@ -102,21 +102,54 @@ tarball with them before publishing or approving.
 
 Why two kinds of value: `npm pack` writes a tar (fixed dates, owners, modes; reproducible) and
 gzips it with the zlib of the Node that runs npm. The gzip bytes, and so `shasum`, `integrity` and the
-size, can differ between Node builds while the content is identical. Measured on 0.1.2 (f0ca708): Node
-22.23.5 with npm 10.9.9 or 11.19.1 gives `c2ad52d7…` (109,480 B); a Node 24 linked to zlib 1.2.12, with
-either npm, gives `7ebfaa0c1360693b20c7b82a71edda65c33cfa80` (108,898 B); the uncompressed tar is the
-same (`534fb22f…`). The workflow packs on Node 24, ubuntu-24.04, so the run's shasum may or may not
-equal the inspectors' (not yet seen on GitHub; the `v0.1.1` Release run's first-publish summary and
-the `check (Node 24)` job of CI show the Linux values). Therefore:
+size, can differ between Node builds while the content is identical. What decides it is which zlib
+the Node binary uses, not the npm or Node version: the official Node builds (nodejs.org, which is also
+what `actions/setup-node` installs) bundle their own zlib, while a Node built against the operating
+system's zlib (Homebrew's Node on macOS) uses that one. Measured on 0.1.2 (f0ca708): Node 22.23.5
+(bundled zlib 1.3.1-e00f703; npm 10.9.9 or 11.19.1) and the official Node 24.24.0 and 24.22.2 (x64)
+give `c2ad52d7…` (109,480 B); Homebrew's Node 24.22.2 (arm64, system zlib 1.2.12), with either npm, gives
+`7ebfaa0c1360693b20c7b82a71edda65c33cfa80` (108,898 B); the uncompressed tar is the same
+(`534fb22f…`) in every case. The workflows pack on the official Node 24 of `setup-node` on
+ubuntu-24.04, so the run's shasum is expected to equal the inspectors' (not yet seen on GitHub;
+CI's `check (Node 24)` job shows the Linux value first, "Releasing a version", step 2). A tarball
+packed on the owner's machine with Homebrew's Node will have another shasum; that alone is no reason
+to stop. Therefore:
 
 - **Approve or publish only if** the tarball's `shasum` equals the run's (for a staged version) **and**
   its content sha256 equals the one in this table. When the shasum also equals the inspectors'
   shasum, the content check passes as well.
-- If either differs, do not approve or publish (`npm stage reject <stage-id>`) and tell the maintainer.
+- If either differs, do not approve or publish (the owner's blocks print `STOP` and do neither; reject
+  the stage with the reject block in "Approving a staged version") and tell the maintainer.
 
 The content sha256 is `gzip -dc <tgz> | shasum -a 256` of a tarball with exactly the inspected shasum
 (last column). Anyone can recompute it from a clean clone of the judged commit:
 `npm ci && npm run check && node scripts/release/pack.mjs`, then the command above on the tarball.
+
+## Blocks the npm account owner pastes
+
+The owner's blocks below ("First publish", "npm on the owner's machine", "Trusted publisher",
+"Approving a staged version", and blocks 3 and 4 of "GitHub settings") are written to be pasted, as they are, into Terminal on macOS, whose
+interactive shell is zsh (bash works too). So:
+
+- They contain **no comments**. Interactive zsh does not treat `#` as a comment (its
+  `interactivecomments` option is off by default): a `# …` becomes arguments of the command before it.
+  The values to compare with are written in the text around each block, never inside it.
+- The one step that cannot be undone (`npm publish`, `npm stage approve`) runs **only if the checks
+  before it pass, in the same command**: `if <checks>; then <step>; else echo "STOP: …"; fi`. If a check
+  fails, the block prints `STOP: …` and publishes or approves nothing. Do not run the step by hand after
+  a `STOP`; tell the maintainer.
+- That step is always the **last line** of its block, so its 2FA prompt reads the code from the
+  keyboard and not from the rest of the paste. Paste one block at a time and wait until it has
+  finished before pasting the next.
+- Values that change per release (stage id, the run's shasum) are set once, at the top of the block,
+  by the maintainer before sending it.
+
+No `sh` block in this file contains `#`, a backquote or `!`, the maintainer's and the guild's
+included, so any of them can be pasted into an interactive shell. (Checked by pasting them into
+`zsh -f -i` and `bash --norc -i` with npm, npx and gh replaced by stubs: the approval and the first
+publish run only when every check passes, and print `STOP` for a wrong shasum, a different content,
+a trailing or second gzip member, a truncated tarball, another version, another commit or npm
+account, a failed download, or an unfilled stage id.)
 
 ## First publish: 0.1.1, by hand (npm account owner, once)
 
@@ -125,41 +158,58 @@ by hand. Publishing is the only part the owner has to do; the maintainer does th
 
 1. (Done.) `main` and the annotated tag `v0.1.1` are on GitHub, and the `Release` run for `v0.1.1` is
    green with `publish` skipped and `first publish (by hand, not from CI)` showing the values CI built.
-2. The npm account owner, logged in as `r-hashi01` (`npm whoami`), with **Node 22.14 or later** (22.23.5
-   reproduces the inspected tarball byte for byte; Node 24 also works, see "Inspected values"):
+2. The npm account owner, logged in as `r-hashi01`, with **Node 22.14 or later** (22.23.5 reproduces
+   the inspected tarball byte for byte; Node 24 also works, see "Inspected values"), in a directory
+   where `learnts-0.1.1` does not exist yet, pastes block A, waits for it to finish, then pastes
+   block B.
+
+   Block A builds and packs (it changes nothing on npm):
 
 ```sh
-git clone https://github.com/r-hashi01/learnts.git learnts-0.1.1 && cd learnts-0.1.1
-git checkout --detach v0.1.1
-git rev-parse HEAD     # a26917ab6b5f630a0b4d9c85413f98213ac4fb45692a6f062a6da3a8f5db3850
-npm ci
-npm run check          # builds dist/; `npm pack` without it ships no dist/
-node scripts/release/pack.mjs   # runs `npm pack` and checks it; prints the full values:
-# r-hashi01-learnts-0.1.1.tgz: 144 files, 108544 B
-# shasum    18ee4d5a7d5e7ff8879d1d2fd066b2ed734417bb
-# integrity sha512-T7XJIvtoYeOQgYlaejqLI/tAtWxkzcbO5VrNGvvgNR7c1eAOAPGEzmA/7uswrk6qQCMx6vEamNOLJH981gaR0A==
+git clone https://github.com/r-hashi01/learnts.git learnts-0.1.1 && cd learnts-0.1.1 && git checkout --detach v0.1.1 && npm ci && npm run check && node scripts/release/pack.mjs
+git rev-parse HEAD
 gzip -dc r-hashi01-learnts-0.1.1.tgz | shasum -a 256
-# dd0750a25dbeca2944b5c60da02bd56d50e136e7d819293141acdf5a4debb32d  -
-npm publish ./r-hashi01-learnts-0.1.1.tgz    # access public comes from publishConfig; 2FA prompt
 ```
 
-   Publish only if the commit, the file count (144) and the content sha256 (`dd0750a2…`) are as
-   above. With Node 22.23.5 the shasum, integrity and size are also as above; with another Node they
-   may differ (gzip only; see "Inspected values"), which alone is no reason to stop. The same holds
-   for the Release run's first-publish summary, which says the tarball must match every value there:
-   those are the bytes CI built (Linux, Node 24), so its shasum, integrity and size may differ from
-   yours; its commit and file count may not. If the commit, file count or content differs, stop and
-   tell the maintainer; do not publish.
+   It ends with these lines (the commit, then the content sha256; with Node 22.23.5 the shasum,
+   integrity and size from `pack.mjs` are also exactly these):
+
+   - `r-hashi01-learnts-0.1.1.tgz: 144 files, 108544 B`
+   - `shasum    18ee4d5a7d5e7ff8879d1d2fd066b2ed734417bb`
+   - `integrity sha512-T7XJIvtoYeOQgYlaejqLI/tAtWxkzcbO5VrNGvvgNR7c1eAOAPGEzmA/7uswrk6qQCMx6vEamNOLJH981gaR0A==`
+   - `a26917ab6b5f630a0b4d9c85413f98213ac4fb45692a6f062a6da3a8f5db3850`
+   - `dd0750a25dbeca2944b5c60da02bd56d50e136e7d819293141acdf5a4debb32d  -`
+
+   `npm run check` builds `dist/` (`npm pack` without it ships no `dist/`); `pack.mjs` runs `npm pack`
+   and prints the full values.
+
+   Block B checks the npm account, the commit and the content sha256, and publishes only if all three
+   are right (2FA prompt; `access public` comes from `publishConfig`):
+
+```sh
+f=r-hashi01-learnts-0.1.1.tgz
+commit=a26917ab6b5f630a0b4d9c85413f98213ac4fb45692a6f062a6da3a8f5db3850
+content=dd0750a25dbeca2944b5c60da02bd56d50e136e7d819293141acdf5a4debb32d
+if [ "$(npm whoami)" = r-hashi01 ] && [ "$(git rev-parse HEAD)" = "$commit" ] && gzip -t "$f" && [ "$(gzip -dc "$f" | shasum -a 256 | cut -c1-64)" = "$content" ]; then npm publish "./$f"; else echo "STOP: account, commit or content differs; nothing was published. Tell the maintainer."; fi
+```
+
+   The content sha256 is what ties the tarball to the inspected package; the commit makes sure it
+   was built from `v0.1.1`. The shasum, integrity and size are not checked here: with a Node other
+   than 22.23.5 they may differ (gzip only; see "Inspected values"), which alone is no reason to
+   stop. The same holds for the Release run's first-publish summary, which says the tarball must match
+   every value there: those are the bytes CI built (Linux, Node 24), so its shasum, integrity and size
+   may differ from yours; its commit and file count may not. If block B prints `STOP`, do not publish
+   by hand; tell the maintainer.
 
 3. The maintainer reads it back (read-only; nothing for the owner to do). It checks the published
    bytes against the registry's metadata and their content against "Inspected values":
 
 ```sh
-d="$(mktemp -d)" && curl -fsSL -o "$d/p.tgz" "$(npm view @r-hashi01/learnts@0.1.1 dist.tarball)"
-gzip -dc "$d/p.tgz" | shasum -a 256    # dd0750a25dbeca2944b5c60da02bd56d50e136e7d819293141acdf5a4debb32d
-node scripts/release/verify-published.mjs @r-hashi01/learnts 0.1.1 \
-  "sha512-$(openssl dgst -sha512 -binary "$d/p.tgz" | openssl base64 -A)" false
+d="$(mktemp -d "${TMPDIR:-/tmp}/learnts.XXXXXX")" && curl -fsSL -o "$d/p.tgz" "$(npm view @r-hashi01/learnts@0.1.1 dist.tarball)" && node scripts/release/verify-published.mjs @r-hashi01/learnts 0.1.1 "sha512-$(openssl dgst -sha512 -binary "$d/p.tgz" | openssl base64 -A)" false && shasum "$d/p.tgz" && [ "$(gzip -dc "$d/p.tgz" | shasum -a 256 | cut -c1-64)" = dd0750a25dbeca2944b5c60da02bd56d50e136e7d819293141acdf5a4debb32d ] && echo "read-back OK: content is the inspected 0.1.1" || echo "STOP: read-back failed"
 ```
+
+   It ends with `read-back OK: content is the inspected 0.1.1`. Note the published shasum (with the
+   owner's Node 22.23.5 it is `18ee4d5a…`).
 
 0.1.1 has no provenance (it is not built in CI). From 0.1.2 on, releases go through the workflow
 (next sections).
@@ -170,34 +220,42 @@ registry"), which is expected and harmless.
 
 Use **Node 22.14.0 or later** (npm's staged publishing needs it; docs.npmjs.com, "Staged publishing"),
 or Node 24. `npm trust` and every `npm stage` command also need **npm 11.15.0 or later**. Node 22 bundles
-npm 10 and Node 24 an npm 11.x that may be older (`npm stage` is then "Unknown command"). Check
-`node --version` and `npm --version`; if npm is lower, run the commands through a pinned newer npm:
+npm 10 and Node 24 an npm 11.x that may be older (`npm stage` is then "Unknown command"). To see what
+is installed:
 
 ```sh
-npx --yes npm@11.21.3 --version    # 11.21.3
-npx --yes npm@11.21.3 stage list @r-hashi01/learnts
+node --version
+npm --version
 ```
 
-(npm 12 also works but needs Node ^22.22.2 or ^24.15.0.) The approval can also be done on npmjs.com
-(avatar > Staged Packages), which shows each staged version's shasum; the content check ("Approving
-a staged version") still needs the downloaded tarball.
+The blocks for the trusted publisher run a pinned npm through `npx --yes npm@11.21.3`, whatever npm is
+installed. The approval block picks by itself: the installed `npm` if it is 11.15.0 or later, otherwise
+`npx --yes npm@11.21.3`. (npm 12 also works but needs Node ^22.22.2 or ^24.15.0.) The approval can
+also be done on npmjs.com (avatar > Staged Packages), which shows each staged version's shasum; the
+content check ("Approving a staged version") still needs the downloaded tarball, so use the block.
 
 ## Trusted publisher (npm account owner, once)
 
 Create it only when the maintainer says the release is ready ("Releasing a version", table step 3): 0.1.1
-read back, `main` pushed with CI green, the guard passing for `v0.1.2`. Then tell the maintainer when
-it was created: **the tag of 0.1.2 must be pushed, and the staged 0.1.2 approved, within 2 days**. A
-new trusted publisher expires if it is not used for a successful publish within 2 days; whether a
-stage alone counts is not documented, so approve within the same 2 days.
+read back, `main` pushed with CI green and read by the maintainer, the guard passing for `v0.1.2`.
+Then tell the maintainer when it was created: **the tag of 0.1.2 must be pushed, and the staged 0.1.2
+approved, within 2 days**. A new trusted publisher expires if it is not used for a successful publish
+within 2 days; whether a stage alone counts is not documented, so approve within the same 2 days.
 
 On npmjs.com: `@r-hashi01/learnts` > Settings > Trusted publishing > GitHub Actions:
 owner `r-hashi01`, repository `learnts`, workflow `release.yml`, environment `npm`. Allowed actions:
 leave `npm publish` and `npm dist-tag` **unticked** (`npm stage publish` is always allowed).
-Or on the command line (2FA required):
+Or on the command line: paste this line alone (2FA prompt),
 
 ```sh
 npx --yes npm@11.21.3 trust github @r-hashi01/learnts --repo r-hashi01/learnts --file release.yml --env npm --allow-stage-publish
-npx --yes npm@11.21.3 trust list @r-hashi01/learnts   # one entry: r-hashi01/learnts, release.yml, env npm, stage publish only
+```
+
+then this one, which should list exactly one entry: repository `r-hashi01/learnts`, file
+`release.yml`, environment `npm`, stage publish only:
+
+```sh
+npx --yes npm@11.21.3 trust list @r-hashi01/learnts
 ```
 
 Without `--allow-publish`, a direct `npm publish` from the workflow is refused by npm.
@@ -211,35 +269,80 @@ used. (Trusted publishing and staging keep working; they do not use tokens.)
 Only release a commit whose package the inspectors have judged PASS, with its values in "Inspected
 values". The npm account owner is asked only for what only the owner can do: publishing 0.1.1 by
 hand, creating the trusted publisher, approving (or rejecting) the staged version with 2FA, and the
-Publishing access setting. Everything else, including every read-only check, is the maintainer's.
-The order keeps the 2-day clock of the new trusted publisher for the tag, the run and the approval:
+Publishing access setting. Everything else, including every read-only check and reading the Actions
+runs, is the maintainer's. The order keeps the 2-day clock of the new trusted publisher for the tag,
+the run and the approval:
 
 | step | who | what |
 |---|---|---|
 | 1 | **npm account owner** | publishes 0.1.1 by hand ("First publish", step 2); can be done now |
-| 2 | maintainer | reads 0.1.1 back ("First publish", step 3); pushes `main` with the release commit and waits for CI to pass; compares CI's tarball with "Inspected values"; tags `v0.1.2` locally and runs the guard |
+| 2 | maintainer | reads 0.1.1 back ("First publish", step 3); pushes `main` with the release commit, waits for CI to pass and **reads CI's Pack values from the run** ("Reading a run"; this is the rehearsal for steps 7 and 9: if the run cannot be read, stop here); compares them with "Inspected values"; tags `v0.1.2` locally and runs the guard |
 | 3 | maintainer | tells the owner: ready, create the trusted publisher now |
 | 4 | **npm account owner** | creates the trusted publisher, stage only ("Trusted publisher"), and tells the maintainer the time |
 | 5 | maintainer | at once: pushes the tag `v0.1.2` |
-| 6 | workflow | verify, smoke, `npm stage publish`; the run's summary shows the stage id and shasum |
-| 7 | maintainer | compares the run with "Inspected values" and sends the owner the values to check |
-| 8 | **npm account owner** | checks the staged tarball against those values and approves with 2FA, or rejects ("Approving a staged version") |
-| 9 | maintainer | reads 0.1.2 back from the registry, including provenance and content |
+| 6 | workflow | verify, smoke, `npm stage publish`; the publish job's log has the stage id |
+| 7 | maintainer | reads the run ("Reading a run": commit, file count, shasum, stage id), compares it with "Inspected values", fills in the approval block and sends it to the owner |
+| 8 | **npm account owner** | pastes the approval block: it checks the staged tarball and approves with 2FA only if the checks pass, otherwise prints `STOP` ("Approving a staged version") |
+| 9 | maintainer | reads 0.1.2 back from the registry, including provenance and content (needs nothing from the run) |
 | 10 | **npm account owner** | Publishing access: require 2FA and disallow tokens ("Trusted publisher", last paragraph) |
 
 GitHub settings ("GitHub settings" below) are not a prerequisite for 0.1.2. The ones within the
 guild's delegation should be in place before the tag is pushed if they can be.
 
+### Reading a run (maintainer)
+
+The values the maintainer needs from GitHub Actions are in the job logs: the job summaries (the
+tables shown on the run's page) cannot be read through the REST API, and nothing here asks the owner
+to read a run. The guild reads runs with `gh-guild` (`~/.local/bin/gh-guild`; it always acts as
+`r-hashi01`, only on `r-hashi01`'s repositories, refuses downloads, and runs outside the Claude Code
+sandbox; see "GitHub settings"). Read-only commands; replace `RUN_ID` and `JOB_ID` with the numbers
+the first two print:
+
+```sh
+gh-guild run list -R r-hashi01/learnts --workflow ci.yml --branch main --limit 10 --json databaseId,status,conclusion,headSha --jq '.[] | "\(.databaseId) \(.status) \(.conclusion) \(.headSha)"'
+gh-guild run list -R r-hashi01/learnts --workflow release.yml --limit 10 --json databaseId,status,conclusion,headBranch,headSha --jq '.[] | "\(.databaseId) \(.status) \(.conclusion) \(.headBranch) \(.headSha)"'
+gh-guild run view RUN_ID -R r-hashi01/learnts --json jobs --jq '.jobs[] | "\(.databaseId) \(.conclusion) \(.name)", (.steps[] | "    \(.conclusion) \(.name)")'
+gh-guild run view -R r-hashi01/learnts --job JOB_ID --log | grep -E '[.]tgz: [0-9]+ files, [0-9]+ B|shasum +[0-9a-f]{40}|integrity +sha512-|commit: +[0-9a-f]{64}|HEAD: +[0-9a-f]{64}|object format|staged with id [0-9a-fA-F]{8}-'
+gh-guild api repos/r-hashi01/learnts/check-runs/JOB_ID/annotations --jq '.[] | "\(.annotation_level) \(.title): \(.message)"'
+```
+
+For a tag push the run's `headBranch` is the tag (`v0.1.2`). A job's id is also its check run id,
+which is what the annotations endpoint takes. What to read where:
+
+| run | job | log lines (from `scripts/release/*.mjs` and npm) | annotations |
+|---|---|---|---|
+| CI (`ci.yml`, push to `main`) | `check (Node 24)` | `HEAD: <commit>`; step Pack: `<tgz>: <files> files, <size> B`, `shasum    <40 hex>`, `integrity sha512-…` | none |
+| Release (`release.yml`, tag) | `verify` | guard: `commit:        <commit>  (object format sha256)`; step Pack: the same three lines as CI | none |
+| Release | `publish` | `+ @r-hashi01/learnts@0.1.2 (staged with id <uuid>)`; the step is named `npm stage publish @r-hashi01/learnts@0.1.2 (dist-tag latest)` | notice `staged, not public` with the shasum; a warning `stage id not found` if npm printed none |
+| Release (0.1.1 only) | `first publish (by hand, not from CI)` | none | notice `first publish by hand` with shasum and integrity |
+
+How a log line is prefixed (job, step, timestamp) has not been seen yet for this repository; the
+`grep` matches the values anywhere in the line. Of the step scripts that GitHub echoes into the log,
+only CI's `echo "object format: …"` line also matches, and it carries no value; the `sed` in the
+publish step does not (it has `\(` after `staged with id`, not a hex digit), and the step
+environments GitHub prints (`SHASUM:`, `COMMIT:`, `STAGE_ID:`) are upper case and do not match either.
+
+If the run cannot be read (gh-guild is refused or not allowed to run, or cannot reach api.github.com),
+the guild does not ask the owner to read it: the maintainer stops at that step and hands the problem
+to the guild's 聞き取り役 (intake), who arranges the access. Table step 2 reads the CI run exactly this
+way **before** the owner is asked for the trusted publisher, so a missing access stops the release
+before the 2-day clock starts. Steps 7 and 9 do not depend on it for safety: the owner's approval
+block checks the staged tarball against "Inspected values" by itself, and the read-back in step 9
+uses the published tarball, not the run.
+
+### Steps (maintainer)
+
 The numbered steps below are the maintainer's part: step 1 comes before the table; steps 2, 3, 4
 and 5 are table steps 2 and 3, 5, 7, and 9.
 
-1. (Version, CHANGELOG, checks; already done for 0.1.2.) On `main`, with a clean tree:
+1. (Version, CHANGELOG, checks; already done for 0.1.2.) On `main`, with a clean tree, bump the
+   version, add `## [0.1.2] - YYYY-MM-DD` to `CHANGELOG.md` (Keep a Changelog), and check and pack
+   (`pack.mjs` prints file count, size, shasum, integrity):
 
    ```sh
    npm version 0.1.2 --no-git-tag-version
-   # add "## [0.1.2] - YYYY-MM-DD" to CHANGELOG.md (Keep a Changelog)
    npm run check
-   node scripts/release/pack.mjs      # file count, size, shasum, integrity
+   node scripts/release/pack.mjs
    ```
 
    The inspectors judge the package; add their values to "Inspected values" (one row per version).
@@ -250,18 +353,21 @@ and 5 are table steps 2 and 3, 5, 7, and 9.
    - The release commit differs from the judged commit only outside the package (for 0.1.2:
      `git diff --stat f0ca708 HEAD` lists only files such as `RELEASING.md` that are not in `files`
      and not build inputs).
-   - Push `main` and wait for CI to pass on that commit. In the CI run, the `check (Node 24)` job's
-     Pack summary shows the tarball built on Linux. Compare it with "Inspected values": same file
-     count; shasum equal to the inspectors' or not. Equal means the Release run will very likely
-     stage the inspectors' exact bytes; different means the gzip differs (see "Inspected values") and
-     the owner's content check at the approval is what ties the staged tarball to the inspected one.
-     Note which, for the message in step 4.
-   - Tag the commit with an annotated tag and run the guard locally; do **not** push the tag yet:
+   - Push `main` and wait for CI to pass on that commit. Read the `check (Node 24)` job's log of that
+     CI run ("Reading a run"): `HEAD` is the pushed commit, and the Pack lines show the tarball built on
+     Linux. Compare them with "Inspected values": same file count; shasum equal to the inspectors' or
+     not. Equal means the Release run will very likely stage the inspectors' exact bytes; different
+     means the gzip differs (see "Inspected values") and the owner's content check at the approval is
+     what ties the staged tarball to the inspected one. Note which, for the message in step 4.
+     **If the run cannot be read, stop here** and hand it to the 聞き取り役 ("Reading a run"); do not
+     go on to the trusted publisher.
+   - Tag the commit with an annotated tag and run the guard locally (the same checks as the workflow,
+     including the registry); do **not** push the tag yet:
 
    ```sh
    git fetch origin
    git tag -a v0.1.2 -m "@r-hashi01/learnts 0.1.2"
-   node scripts/release/guard.mjs v0.1.2    # same checks as the workflow, including the registry
+   node scripts/release/guard.mjs v0.1.2
    ```
 
    If the guard fails, the tag exists only locally: `git tag -d v0.1.2`, fix, and repeat. In
@@ -277,35 +383,38 @@ and 5 are table steps 2 and 3, 5, 7, and 9.
 
 4. Watch the `Release` run. `verify` and `smoke` green, `publish` green with the step
    `npm stage publish @r-hashi01/learnts@0.1.2 (dist-tag latest)`, `read-back` and `first-publish`
-   skipped. The `publish` job summary says "staged, not public" and lists stage id, commit, shasum,
-   integrity, and commands. Before writing to the owner, compare:
+   skipped. Read the run ("Reading a run") and compare:
 
-   - the summary's commit is the tagged commit, and the file count in `verify`'s Pack summary is the
-     inspected one (144 for 0.1.2);
-   - the summary's shasum with the inspectors' shasum in "Inspected values", and with CI's shasum
-     from step 2.
+   - `verify`: the guard's `commit:` is the tagged commit (`git rev-parse 'v0.1.2^{commit}'`), and
+     the Pack line's file count is the inspected one (144 for 0.1.2);
+   - `verify`: the Pack `shasum` with the inspectors' shasum in "Inspected values", and with CI's
+     shasum from step 2;
+   - `publish`: the stage id from `(staged with id <uuid>)`, and the dist-tag `latest` in the step
+     name.
 
-   Then send the owner: the run's URL, the stage id, the run's shasum, and the inspected content
-   sha256 (for 0.1.2: `534fb22f44391ce57599403e5eab0af1e73a9d9570c337e0d7861156d20d8305`), and say
-   whether the run's shasum equals the inspectors' shasum. If the commit or file count is wrong, do
-   not ask for an approval: ask the owner to reject the stage id (`npm stage reject <stage-id>`), and
-   release the next patch version after the cause is found.
+   Then fill in the first two lines of the approval block ("Approving a staged version") with the
+   stage id and the run's shasum (the `verify` Pack shasum), and send the owner the filled block,
+   the run's URL, and whether the run's shasum equals the inspectors' shasum. If the commit, the file
+   count or the dist-tag is wrong, do not send the block: ask the owner to reject the stage (the
+   reject block in "Approving a staged version"), and release the next patch version after the cause
+   is found. If npm printed no stage id (the warning `stage id not found`), ask the owner to paste the
+   list block in "Approving a staged version" and send back the id of the 0.1.2 entry whose shasum is
+   the run's.
 
-5. After the approval, read it back (read-only):
+5. After the approval, read it back (read-only). This needs nothing from the run: the integrity
+   passed to the script is computed from the tarball downloaded from the registry, as for 0.1.1:
 
    ```sh
-   node scripts/release/verify-published.mjs @r-hashi01/learnts 0.1.2 <integrity> true \
-     --repo r-hashi01/learnts --commit "$(git rev-parse 'v0.1.2^{commit}')" --ref refs/tags/v0.1.2 \
-     --workflow .github/workflows/release.yml
-   d="$(mktemp -d)" && curl -fsSL -o "$d/p.tgz" "$(npm view @r-hashi01/learnts@0.1.2 dist.tarball)"
-   shasum "$d/p.tgz"                    # the run's shasum
-   gzip -dc "$d/p.tgz" | shasum -a 256  # the inspected content sha256
+   d="$(mktemp -d "${TMPDIR:-/tmp}/learnts.XXXXXX")" && curl -fsSL -o "$d/p.tgz" "$(npm view @r-hashi01/learnts@0.1.2 dist.tarball)" && node scripts/release/verify-published.mjs @r-hashi01/learnts 0.1.2 "sha512-$(openssl dgst -sha512 -binary "$d/p.tgz" | openssl base64 -A)" true --repo r-hashi01/learnts --commit "$(git rev-parse 'v0.1.2^{commit}')" --ref refs/tags/v0.1.2 --workflow .github/workflows/release.yml && shasum "$d/p.tgz" && [ "$(gzip -dc "$d/p.tgz" | shasum -a 256 | cut -c1-64)" = 534fb22f44391ce57599403e5eab0af1e73a9d9570c337e0d7861156d20d8305 ] && echo "read-back OK: content is the inspected 0.1.2" || echo "STOP: read-back failed"
    ```
 
-   `<integrity>` is the run's. The script checks that the registry's integrity is the run's, and that
-   the provenance statement's subject is this tarball and names this repository, workflow, tag and
-   (64-hex) commit; the last two lines tie the published bytes to the run and their content to the
-   inspected package. To also verify the Sigstore signatures, in an empty directory:
+   The script checks that the registry's integrity is that of the published bytes, and that the
+   provenance statement's subject is this tarball and names this repository, workflow, tag and
+   (64-hex) commit: so the published bytes are the ones the workflow built for `v0.1.2`. The content
+   check ties them to the inspected package. The printed `shasum` should equal the run's shasum read in
+   step 4 (and the one in the approval block); if the run could be read, compare. Passing the run's
+   integrity instead (`verify`'s Pack `integrity` line) also works and adds the check that the
+   registry has the run's bytes. To also verify the Sigstore signatures, in an empty directory:
    `npm init -y >/dev/null && npm install @r-hashi01/learnts@0.1.2 && npm audit signatures`
    (it should report a verified registry signature and a verified attestation for the package).
 
@@ -314,26 +423,51 @@ One tag per push (GitHub sends no push event when more than 3 tags are pushed at
 
 ## Approving a staged version (npm account owner)
 
-Needs Node 22.14.0+ and npm 11.15.0+ ("npm on the owner's machine"), logged in as `r-hashi01`. The
-values come from the maintainer's message (run URL, stage id, the run's shasum, the inspected content
-sha256) and from "Inspected values" in this file:
+Needs Node 22.14.0 or later, logged in to npm as `r-hashi01`; the block picks a new enough npm by
+itself ("npm on the owner's machine"). The maintainer sends the block with its first two lines filled
+in: the stage id and the shasum of the tarball the run built. The third line is the inspected content
+sha256 from "Inspected values" (0.1.2: `534fb22f44391ce57599403e5eab0af1e73a9d9570c337e0d7861156d20d8305`).
+Paste it whole:
 
 ```sh
-npm stage list @r-hashi01/learnts       # one entry: id, version 0.1.2, tag latest, staged by, shasum
-npm stage download <stage-id>           # writes r-hashi01-learnts-0.1.2-<stage-id>.tgz to the current directory
-shasum r-hashi01-learnts-0.1.2-<stage-id>.tgz                     # = the run's shasum
-gzip -dc r-hashi01-learnts-0.1.2-<stage-id>.tgz | shasum -a 256   # = the inspected content sha256:
-                                        # 534fb22f44391ce57599403e5eab0af1e73a9d9570c337e0d7861156d20d8305 (0.1.2)
-npm stage approve <stage-id>            # 2FA; the version goes public now
+stage_id=STAGE_ID
+run_shasum=RUN_SHASUM
+content=534fb22f44391ce57599403e5eab0af1e73a9d9570c337e0d7861156d20d8305
+f="r-hashi01-learnts-0.1.2-$stage_id.tgz"
+case "$(npm --version 2>/dev/null)" in 1[2-9].*|11.1[5-9].*|11.[2-9][0-9].*) npm_s() { npm "$@"; } ;; *) npm_s() { npx --yes npm@11.21.3 "$@"; } ;; esac
+d="$(mktemp -d "${TMPDIR:-/tmp}/learnts.XXXXXX")" && cd "$d" && npm_s stage view "$stage_id" && npm_s stage download "$stage_id" && shasum "$f" && gzip -dc "$f" | shasum -a 256
+if gzip -t "$f" && [ "$(shasum "$f" | cut -c1-40)" = "$run_shasum" ] && [ "$(gzip -dc "$f" | shasum -a 256 | cut -c1-64)" = "$content" ]; then npm_s stage approve "$stage_id"; else echo "STOP: do not approve. Nothing was published. Tell the maintainer."; fi
 ```
 
-Approve only if the version and the dist-tag (`latest`) are as expected, the shasum equals the run's
-(the run's summary shows it too), and the content sha256 equals the one in "Inspected values" (and in
-the maintainer's message). If the run's shasum equals the inspectors' shasum (`c2ad52d7…` for 0.1.2),
-the content check passes as well. The run's summary lists only the shasum check; the content check is
-the one that ties the tarball to the inspected package, so do it too. If anything differs, do not
-approve: `npm stage reject <stage-id>` (2FA) and tell the maintainer. On npmjs.com, the Staged Packages
-tab shows the same list with shasums, and has Approve / Reject.
+It shows the staged version (`npm stage view`: package name, version `0.1.2`, tag `latest`, shasum),
+downloads it into a new empty directory, prints its shasum and content sha256, and then approves
+(2FA prompt; the version goes public) **only if** the tarball is intact, its shasum is the run's, and
+its content is the inspected package. Otherwise it prints `STOP: …` and approves nothing. The file
+name carries the version read from the tarball, so a stage of another version is not found and also
+stops. If the shasum equals the inspectors' shasum too (`c2ad52d7…` for 0.1.2), all the better; it
+is not required (see "Inspected values").
+
+The run's summary on GitHub also shows approval commands; use this block instead (the summary's
+commands check only the shasum, not the content).
+
+To reject a stage (after a `STOP`, or when the maintainer asks; 2FA prompt), with the stage id filled
+in by the maintainer:
+
+```sh
+stage_id=STAGE_ID
+case "$(npm --version 2>/dev/null)" in 1[2-9].*|11.1[5-9].*|11.[2-9][0-9].*) npm_s() { npm "$@"; } ;; *) npm_s() { npx --yes npm@11.21.3 "$@"; } ;; esac
+npm_s stage reject "$stage_id"
+```
+
+To list what is staged (read-only; each entry shows id, version, tag, staged by, shasum):
+
+```sh
+case "$(npm --version 2>/dev/null)" in 1[2-9].*|11.1[5-9].*|11.[2-9][0-9].*) npm_s() { npm "$@"; } ;; *) npm_s() { npx --yes npm@11.21.3 "$@"; } ;; esac
+npm_s stage list @r-hashi01/learnts
+```
+
+On npmjs.com, the Staged Packages tab shows the same list with shasums, and has Approve / Reject;
+approving there skips the content check, so use the block.
 
 ## Staging and provenance (what is known)
 
@@ -372,7 +506,7 @@ re-run for the same tag; see the table.)
 | `publish`: npm install check | the npm tarball's sha512 differs from `NPM_INTEGRITY` | Nothing was published. Do not edit the value to make it pass; check the registry's `npm/<version>` `dist.integrity` first. |
 | `publish`: provenance / Sigstore error | provenance could not be generated or was rejected | Nothing was staged or published. Decide whether to ship without provenance; if so set `NPM_PROVENANCE=false`, **Re-run all jobs**, and record the decision. |
 | `publish`: version already exists / already staged | an earlier attempt staged or published it | Check `npm stage list` and the registry; if the staged or published shasum equals the run's, continue from the approval or the read-back. |
-| approval | the staged shasum differs from the run's, the content sha256 differs from "Inspected values", or the version or dist-tag is not the expected one | Do not approve. `npm stage reject <stage-id>` (owner, 2FA) and tell the maintainer. The maintainer finds the cause (a different content means the runner built a package other than the inspected one) and releases the next patch version after it is inspected. |
+| approval | the staged shasum differs from the run's, the content sha256 differs from "Inspected values", or the version or dist-tag is not the expected one | Do not approve (the approval block prints `STOP`). The owner rejects the stage with the reject block in "Approving a staged version" (2FA) and tells the maintainer. The maintainer finds the cause (a different content means the runner built a package other than the inspected one) and releases the next patch version after it is inspected. |
 | read-back | registry integrity or shasum differs from the run's, the content sha256 differs from "Inspected values", provenance missing, or provenance names another build | Stop. Do not re-run. Investigate; if the published version is wrong, `npm deprecate @r-hashi01/learnts@<v> "<reason>"` and release the next patch version. If only the provenance is missing (the version is otherwise right), record it and decide whether to release the next patch with provenance. |
 | after release | a bug in a published version | Never unpublish. Deprecate it and release a fix. |
 
@@ -406,32 +540,35 @@ bind the account owner. So the guild does not run 3 and 4: either the account ow
 and then the guild runs them. Until then, the rules they would enforce are kept by practice: no
 force push to `main`, tags are never moved or deleted ("When something fails").
 
-Before running:
+### How the guild runs them: `gh-guild`
 
-- `gh` 2.40 or later (for `gh auth token --user`), logged in to github.com as `r-hashi01` among its
-  accounts (`gh auth status`). **The default gh account on the guild's machine is someone else.** Each
-  block therefore runs in a subshell `( ... )` that first takes the token of `r-hashi01` once, stops if
-  there is none or if it is not `r-hashi01` (otherwise gh would silently fall back to the default
-  account), and exits at the first failing command (`set -eu`). Nothing outside the block changes.
-- The token needs admin on `r-hashi01/learnts` (classic token or OAuth: the `repo` scope).
-- The blocks work in bash and zsh. Run them in order, one block at a time; paste a whole block at once.
-  A block that stops prints `stop: …` or gh's error, and changes nothing after that point.
+The guild's only way to GitHub is `gh-guild` (`~/.local/bin/gh-guild`, set up by the account owner;
+not yet usable by the guild's agents as of 2026-12-10, the owner is setting up the permissions). It
+wraps `gh` and:
+
+- always uses the token of `r-hashi01` (`gh auth token -u r-hashi01`), so the blocks need no account
+  check of their own and must not set `GH_TOKEN`;
+- accepts only the subcommands `api`, `variable`, `ruleset`, `repo`, `release`, `run`, `workflow`, and
+  only `r-hashi01`'s repositories (`repos/r-hashi01/…`, `-R r-hashi01/…`);
+- refuses `DELETE` (and the word `delete` as an argument), secrets, renames, visibility changes, and
+  a `PATCH` of the repository itself;
+- refuses anything that reads or writes files: `download`, `--output`/`-O`, `--dir`/`-D`, `@file`
+  arguments (`-F x=@file`, `--input file`); a request body is passed only as `--input -` on stdin;
+- runs outside the Claude Code sandbox (inside it, `gh` fails TLS verification).
+
+The guild runs blocks 0, 1, 2, 5 and 6 below as they are written (each line is a `gh-guild` command;
+the blocks with more than one step run in a subshell with `set -eu`, so they stop at the first
+failing command). Because `DELETE` is refused, block 1 sets a leftover `NPM_PUBLISH_MODE` to `stage`
+(the same as unset) instead of deleting it.
 
 **0. Account and repository** (read-only)
 
 ```sh
-(
-  set -eu
-  GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01"  >&2; exit 1; }
-  gh api user --jq .login
-  gh api repos/r-hashi01/learnts --jq '"\(.full_name) \(.visibility) admin=\(.permissions.admin)"'
-)
-# r-hashi01
-# r-hashi01/learnts public admin=true
+gh-guild api user --jq .login
+gh-guild api repos/r-hashi01/learnts --jq '"\(.full_name) \(.visibility) admin=\(.permissions.admin)"'
 ```
 
-Stop if it prints anything other than shown.
+It prints `r-hashi01`, then `r-hashi01/learnts public admin=true`. Stop if it prints anything else.
 
 **1. Variable `NPM_PUBLISH_MODE` (optional; best left unset)**
 
@@ -439,89 +576,82 @@ The workflow stages when the variable is unset, so nothing needs to be set for m
 leftover value is there:
 
 ```sh
-(
-  set -eu
-  GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01"  >&2; exit 1; }
-  gh api repos/r-hashi01/learnts/actions/variables --jq '.variables[] | "\(.name)=\(.value)"'
-)
-# no output, or only NPM_PUBLISH_MODE=stage / NPM_PROVENANCE=true
+gh-guild api repos/r-hashi01/learnts/actions/variables --jq '.variables[] | "\(.name)=\(.value)"'
 ```
 
-If `NPM_PUBLISH_MODE=publish` (or anything else) is listed, delete it:
+It prints nothing, or only `NPM_PUBLISH_MODE=stage` / `NPM_PROVENANCE=true`. If `NPM_PUBLISH_MODE` has
+any other value, or to make the choice explicit anyway, set it to `stage` (creates or updates):
 
 ```sh
 (
   set -eu
-  GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01"  >&2; exit 1; }
-  gh api -X DELETE repos/r-hashi01/learnts/actions/variables/NPM_PUBLISH_MODE
-)
-```
-
-To make the choice explicit anyway (optional; creates or updates):
-
-```sh
-(
-  set -eu
-  GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01"  >&2; exit 1; }
-  if gh api repos/r-hashi01/learnts/actions/variables/NPM_PUBLISH_MODE --silent 2>/dev/null; then
-    gh api -X PATCH repos/r-hashi01/learnts/actions/variables/NPM_PUBLISH_MODE -f name=NPM_PUBLISH_MODE -f value=stage
+  if gh-guild api repos/r-hashi01/learnts/actions/variables/NPM_PUBLISH_MODE --silent 2>/dev/null; then
+    gh-guild api -X PATCH repos/r-hashi01/learnts/actions/variables/NPM_PUBLISH_MODE -f name=NPM_PUBLISH_MODE -f value=stage
   else
-    gh api -X POST repos/r-hashi01/learnts/actions/variables -f name=NPM_PUBLISH_MODE -f value=stage
+    gh-guild api -X POST repos/r-hashi01/learnts/actions/variables -f name=NPM_PUBLISH_MODE -f value=stage
   fi
+  gh-guild api repos/r-hashi01/learnts/actions/variables --jq '.variables[] | "\(.name)=\(.value)"'
 )
 ```
+
+(Deleting the variable instead needs the account owner, or plain `gh` with the token of `r-hashi01`.)
 
 **2. Environment `npm`: deployments only from `v*` tags**
 
 The publish job uses environment `npm`, and the trusted publisher names it. Without this, any ref whose
 workflow names the environment can deploy to it. No required reviewers: the approval on npm is the gate.
+The block creates the environment, or switches it to "selected branches and tags", unless it already
+is; then adds the tag rule `v*`, unless it is already there:
 
 ```sh
 (
   set -eu
-  GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01"  >&2; exit 1; }
-  # Create the environment, or switch it to "selected branches and tags", unless it already is.
-  if [ "$(gh api repos/r-hashi01/learnts/environments/npm --jq '.deployment_branch_policy.custom_branch_policies' 2>/dev/null || true)" != true ]; then
-    gh api -X PUT repos/r-hashi01/learnts/environments/npm --input - <<'JSON'
-{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
-JSON
+  if [ "$(gh-guild api repos/r-hashi01/learnts/environments/npm --jq '.deployment_branch_policy.custom_branch_policies' 2>/dev/null || true)" = true ]; then
+    :
+  else
+    printf '%s\n' '{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}' | gh-guild api -X PUT repos/r-hashi01/learnts/environments/npm --input -
   fi
-  # Add the tag rule v*, unless it is already there.
-  if ! gh api repos/r-hashi01/learnts/environments/npm/deployment-branch-policies --jq '.branch_policies[] | select(.type == "tag" and .name == "v*") | .id' | grep -q .; then
-    gh api -X POST repos/r-hashi01/learnts/environments/npm/deployment-branch-policies -f name='v*' -f type=tag
+  if [ -z "$(gh-guild api repos/r-hashi01/learnts/environments/npm/deployment-branch-policies --jq '.branch_policies[] | select(.type == "tag" and .name == "v*") | .id')" ]; then
+    gh-guild api -X POST repos/r-hashi01/learnts/environments/npm/deployment-branch-policies -f name='v*' -f type=tag
   fi
 )
 ```
 
 The `PUT` sends only `deployment_branch_policy` and runs only when the environment is missing or not
 yet restricted; if the environment already exists with a wait timer or reviewers, look at the check
-first (the docs do not say whether `PUT` keeps fields it is not sent).
+first (the docs do not say whether `PUT` keeps fields it is not sent). Check (read-only):
 
 ```sh
-(
-  set -eu
-  GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01"  >&2; exit 1; }
-  gh api repos/r-hashi01/learnts/environments/npm --jq '"\(.name) custom_branch_policies=\(.deployment_branch_policy.custom_branch_policies) rules=\([.protection_rules[]?.type])"'
-  gh api repos/r-hashi01/learnts/environments/npm/deployment-branch-policies --jq '.branch_policies[] | "\(.type) \(.name)"'
-)
-# npm custom_branch_policies=true rules=["branch_policy"]
-# tag v*            (exactly this one line)
+gh-guild api repos/r-hashi01/learnts/environments/npm --jq '"\(.name) custom_branch_policies=\(.deployment_branch_policy.custom_branch_policies) rules=\([.protection_rules[]?.type])"'
+gh-guild api repos/r-hashi01/learnts/environments/npm/deployment-branch-policies --jq '.branch_policies[] | "\(.type) \(.name)"'
 ```
+
+It prints `npm custom_branch_policies=true rules=["branch_policy"]`, then exactly one line `tag v*`.
 
 **3. Tag ruleset: `v*` tags cannot be updated (moved, force-pushed) or deleted** (not delegated; see above)
 
-Creating tags stays allowed. No bypass: the rule binds the repository owner too.
+**4. Branch ruleset: `main` cannot be force-pushed or deleted** (not delegated; see above)
+
+Blocks 3 and 4, and their check, are for the account owner, with plain `gh` (2.40 or later, for
+`gh auth token --user`), logged in to github.com as `r-hashi01` among its accounts (`gh auth status`).
+**The default gh account on this machine is someone else**, so each block runs in a subshell
+`( … )` that first takes the token of `r-hashi01` once, stops if there is none or if it is not
+`r-hashi01` (otherwise gh would silently fall back to the default account), and exits at the first
+failing command (`set -eu`); nothing outside the block changes. The token needs admin on
+`r-hashi01/learnts` (classic token or OAuth: the `repo` scope). The blocks have no comments and can
+be pasted into Terminal (zsh or bash), one block at a time. A block that stops prints `stop: …` or
+gh's error, and changes nothing after that point. If the delegation is extended to rulesets, the
+guild runs the same blocks with `gh-guild` in place of `gh` and without the first two lines inside
+the subshell.
+
+Block 3. Creating tags stays allowed. No bypass: the rule binds the repository owner too. If the
+listing fails, `set -e` stops the block before anything is created.
 
 ```sh
 (
   set -eu
   GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01"  >&2; exit 1; }
+  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01" >&2; exit 1; }
   id="$(gh api 'repos/r-hashi01/learnts/rulesets?targets=tag&includes_parents=false&per_page=100' --jq '.[] | select(.name == "release tags v*") | .id')"
   if [ -z "$id" ]; then method=POST; url=repos/r-hashi01/learnts/rulesets; else method=PUT; url="repos/r-hashi01/learnts/rulesets/$id"; fi
   gh api -X "$method" "$url" --input - <<'JSON'
@@ -537,17 +667,13 @@ JSON
 )
 ```
 
-If the listing fails, `set -e` stops the block before anything is created.
-
-**4. Branch ruleset: `main` cannot be force-pushed or deleted** (not delegated; see above)
-
-Normal (fast-forward) pushes to `main` stay allowed. No bypass.
+Block 4. Normal (fast-forward) pushes to `main` stay allowed. No bypass.
 
 ```sh
 (
   set -eu
   GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01"  >&2; exit 1; }
+  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01" >&2; exit 1; }
   id="$(gh api 'repos/r-hashi01/learnts/rulesets?targets=branch&includes_parents=false&per_page=100' --jq '.[] | select(.name == "main: no force push, no deletion") | .id')"
   if [ -z "$id" ]; then method=POST; url=repos/r-hashi01/learnts/rulesets; else method=PUT; url="repos/r-hashi01/learnts/rulesets/$id"; fi
   gh api -X "$method" "$url" --input - <<'JSON'
@@ -569,19 +695,26 @@ Check 3 and 4 (read-only; exactly one ruleset of each name):
 (
   set -eu
   GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01"  >&2; exit 1; }
+  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01" >&2; exit 1; }
   gh api 'repos/r-hashi01/learnts/rulesets?includes_parents=false&per_page=100' --jq '.[] | "\(.id) \(.target) \(.enforcement) \(.name)"'
   for id in $(gh api 'repos/r-hashi01/learnts/rulesets?includes_parents=false&per_page=100' --jq '.[].id'); do
     gh api "repos/r-hashi01/learnts/rulesets/$id" --jq '"\(.name): include=\(.conditions.ref_name.include) rules=\([.rules[].type]) bypass=\(.bypass_actors | length)"'
   done
   gh api repos/r-hashi01/learnts/rules/branches/main --jq '[.[].type]'
 )
-# <id> tag active release tags v*
-# <id> branch active main: no force push, no deletion
-# release tags v*: include=["refs/tags/v*"] rules=["update","deletion"] bypass=0
-# main: no force push, no deletion: include=["refs/heads/main"] rules=["non_fast_forward","deletion"] bypass=0
-# ["non_fast_forward","deletion"]   (the rules in force on main)
 ```
+
+It prints (ids vary):
+
+```text
+<id> tag active release tags v*
+<id> branch active main: no force push, no deletion
+release tags v*: include=["refs/tags/v*"] rules=["update","deletion"] bypass=0
+main: no force push, no deletion: include=["refs/heads/main"] rules=["non_fast_forward","deletion"] bypass=0
+["non_fast_forward","deletion"]
+```
+
+The last line is the rules in force on `main`.
 
 **5. Actions: `GITHUB_TOKEN` read-only by default; Actions cannot create or approve pull requests**
 
@@ -590,28 +723,26 @@ Both workflows already declare their permissions; this covers workflows added la
 ```sh
 (
   set -eu
-  GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01"  >&2; exit 1; }
-  gh api -X PUT repos/r-hashi01/learnts/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
-  gh api repos/r-hashi01/learnts/actions/permissions/workflow --jq '"\(.default_workflow_permissions) can_approve_pull_request_reviews=\(.can_approve_pull_request_reviews)"'
+  gh-guild api -X PUT repos/r-hashi01/learnts/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
+  gh-guild api repos/r-hashi01/learnts/actions/permissions/workflow --jq '"\(.default_workflow_permissions) can_approve_pull_request_reviews=\(.can_approve_pull_request_reviews)"'
 )
-# read can_approve_pull_request_reviews=false
 ```
+
+It prints `read can_approve_pull_request_reviews=false`.
 
 **6. Optional: require actions to be pinned to a full commit SHA** (all actions here are)
 
 ```sh
 (
   set -eu
-  GH_TOKEN="$(gh auth token -h github.com -u r-hashi01)"; export GH_TOKEN
-  [ -n "$GH_TOKEN" ] && [ "$(gh api user --jq .login)" = r-hashi01 ] || { echo "stop: no gh token of r-hashi01, or not r-hashi01"  >&2; exit 1; }
-  cur="$(gh api repos/r-hashi01/learnts/actions/permissions --jq .allowed_actions)"
+  cur="$(gh-guild api repos/r-hashi01/learnts/actions/permissions --jq .allowed_actions)"
   [ -n "$cur" ] || { echo "stop: could not read allowed_actions" >&2; exit 1; }
-  gh api -X PUT repos/r-hashi01/learnts/actions/permissions -F enabled=true -f allowed_actions="$cur" -F sha_pinning_required=true
-  gh api repos/r-hashi01/learnts/actions/permissions --jq '"enabled=\(.enabled) allowed_actions=\(.allowed_actions) sha_pinning_required=\(.sha_pinning_required)"'
+  gh-guild api -X PUT repos/r-hashi01/learnts/actions/permissions -F enabled=true -f allowed_actions="$cur" -F sha_pinning_required=true
+  gh-guild api repos/r-hashi01/learnts/actions/permissions --jq '"enabled=\(.enabled) allowed_actions=\(.allowed_actions) sha_pinning_required=\(.sha_pinning_required)"'
 )
-# enabled=true allowed_actions=all sha_pinning_required=true
 ```
+
+It prints `enabled=true allowed_actions=all sha_pinning_required=true`.
 
 ## Maintaining the workflows
 
@@ -642,3 +773,20 @@ Both workflows already declare their permissions; this covers workflows added la
   `node scripts/release/smoke.mjs <tarball>`,
   `node scripts/release/verify-published.mjs <name> <version> <integrity> <provenance> [--repo ...] [--commit ...] [--ref ...] [--workflow ...]`.
   Behind an HTTP proxy, set `NODE_USE_ENV_PROXY=1` so their `fetch` uses it.
+
+### Candidates for the next workflow change
+
+Not in 0.1.2: the workflows and release scripts of 0.1.2 are the inspected ones (f0ca708) and stay as
+they are until the next change, which is inspected with the next patch version.
+
+- `scripts/release/pack.mjs` also prints the content sha256 (`gzip -dc | sha256`, i.e. of the
+  uncompressed tar) to the log, the job summary and a `::notice`, so CI's value can be compared with
+  "Inspected values" directly.
+- The publish job puts the stage id, the shasum and the content sha256 into its `::notice`
+  (annotations can be read through the REST API; summaries cannot, see "Reading a run").
+- The publish job's approval commands in the summary become the same block as "Approving a staged
+  version" (no comments, content check, approve only behind the checks).
+- The first-publish summary stops saying the hand-made tarball must match "every value": the commit,
+  file count and content must, the gzip bytes need not ("Inspected values").
+- `npm stage publish` / `npm publish` run with `--loglevel verbose`, so a failed OIDC token exchange
+  shows its reason in the log ("When something fails").
