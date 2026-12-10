@@ -120,12 +120,13 @@ function prf<L extends Label>(
   yPred: LabelsLike<L>,
   options: (PrfOptions<L> & { readonly average?: Average | null }) | undefined,
 ): number | number[] {
-  const opts = options ?? {};
+  if ((options as unknown) === null) throw new ValidationError("options must not be null; omit it to use the defaults.");
+  const opts = options === undefined ? {} : options;
   const average = opts.average === undefined ? "binary" : opts.average;
   if (!AVERAGES.includes(average)) {
     throw new ValidationError(`average must be one of null, "binary", "micro", "macro", "weighted"; got ${JSON.stringify(average)}.`);
   }
-  const zdOpt = opts.zeroDivision ?? 0;
+  const zdOpt = withDefault(opts.zeroDivision, 0, "zeroDivision");
   if (zdOpt !== 0 && zdOpt !== 1 && zdOpt !== "nan") throw new ValidationError(`zeroDivision must be 0, 1 or "nan"; got ${JSON.stringify(zdOpt)}.`);
   const zd = zdOpt === "nan" ? Number.NaN : zdOpt;
   const { yt, yp, w } = checkTargets(yTrue, yPred, opts.sampleWeight);
@@ -137,7 +138,7 @@ function prf<L extends Label>(
     if (present.length > 2) {
       throw new ValidationError(`Target is multiclass but average="binary". Choose average null, "micro", "macro" or "weighted".`);
     }
-    const posLabel = (opts.posLabel ?? 1) as L;
+    const posLabel = withDefault<L>(opts.posLabel, 1 as L, "posLabel");
     if (!present.includes(posLabel) && present.length >= 2) {
       throw new ValidationError(`posLabel=${JSON.stringify(posLabel)} is not a valid label. It should be one of ${JSON.stringify(present)}.`);
     }

@@ -23,5 +23,5 @@ First release.
 - ESM only, zero runtime dependencies, Node and browsers, tree-shakeable subpath entry points.
 - `ValidationError` / `NumericalError` and `fitted.warnings` instead of silently wrong numbers.
 
-Results are checked against scikit-learn 1.6.1 under the criteria in `reference/CRITERIA.md`.
+Results are checked against scikit-learn 1.6.1 under the criteria in [`reference/CRITERIA.md`](https://github.com/r-hashi01/learnts/blob/main/reference/CRITERIA.md).
 Intentional differences from scikit-learn are listed in the README.

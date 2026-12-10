@@ -39,7 +39,7 @@ accuracyScore(yTest, pred);
 
 ## Behaviour that intentionally differs from scikit-learn 1.6.1
 
-Results are checked against scikit-learn 1.6.1 (see `reference/CRITERIA.md`). Where scikit-learn is
+Results are checked against scikit-learn 1.6.1 (see [`reference/CRITERIA.md`](https://github.com/r-hashi01/learnts/blob/main/reference/CRITERIA.md)). Where scikit-learn is
 silently wrong or permissive, learnts is stricter:
 
 - Hyperparameters are validated in the constructor (`alpha >= 0`, `C > 0`, ...), not at `fit` time.
