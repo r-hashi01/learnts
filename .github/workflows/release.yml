@@ -1,13 +1,19 @@
 # Release: pushing an annotated tag v<version> publishes that version to npm.
 #
-#   verify  (no credentials)  guard -> npm ci -> npm run check -> npm pack -> upload the tarball
-#   smoke   (no credentials)  install that tarball as a consumer on Node 18/20/22/24
-#   publish (OIDC only)       re-check the tarball's sha512 -> npm publish <tarball> -> read it back
+#   verify        (no credentials)  guard -> npm ci -> npm run check -> pack -> upload the tarball
+#   smoke         (no credentials)  install that tarball as a consumer on Node 18/20/22/24
+#   publish       (OIDC only)       re-check the tarball's sha512 -> npm publish <tarball> -> read it back
+#   first-publish (no credentials)  only when the package is not on the registry yet: publish is
+#                                   skipped, and the job summary lists the shasum / integrity that the
+#                                   npm account owner's hand-made tarball must match (RELEASING.md)
 #
 # Only the publish job can mint an id-token, and it runs no project or dev-dependency code:
 # it publishes the exact tarball that verify built and smoke tested.
 # Authentication is npm Trusted Publishing (OIDC); no npm token is stored in this repository.
+# A trusted publisher can only be configured for a package that already exists, so the first
+# version is published by hand; the guard detects that (registry 404) and the publish job is skipped.
 # The trusted publisher on npmjs.com must name this file (release.yml) and environment "npm".
+# The package name is always read from package.json.
 #
 # Repository variables (Settings > Secrets and variables > Actions > Variables), all optional:
 #   NPM_PUBLISH_MODE  "publish" (default) or "stage": stage = `npm stage publish`, and a maintainer
@@ -32,7 +38,10 @@ concurrency:
 
 env:
   # npm >= 11.5.1 for trusted publishing, >= 11.15.0 for `npm stage`; 12.x needs Node ^24.15.0.
+  # The tarball is checked against this sha512 before it is installed in the publish job
+  # (from https://registry.npmjs.org/npm/<version> dist.integrity; update both together).
   NPM_VERSION: '12.2.3'
+  NPM_INTEGRITY: 'sha512-ovmNRRe76Jvcp1E6iOePQ6H9Zr4XMOrqgfaeGNhtRvP3XSl2Lo/a9C1N5/jRlLLrsqCem/omgGdZHpZ5a6yn1Q=='
 
 jobs:
   verify:
@@ -41,11 +50,17 @@ jobs:
     permissions:
       contents: read
     outputs:
+      name: ${{ steps.guard.outputs.name }}
       version: ${{ steps.guard.outputs.version }}
       dist_tag: ${{ steps.guard.outputs.dist_tag }}
+      commit: ${{ steps.guard.outputs.commit }}
+      object_format: ${{ steps.guard.outputs.object_format }}
+      first_publish: ${{ steps.guard.outputs.first_publish }}
       tarball: ${{ steps.pack.outputs.tarball }}
       integrity: ${{ steps.pack.outputs.integrity }}
       shasum: ${{ steps.pack.outputs.shasum }}
+      files: ${{ steps.pack.outputs.files }}
+      size: ${{ steps.pack.outputs.size }}
     steps:
       # SHA-256 repository: actions/checkout >= v6.0.3 runs `git init --object-format=sha256`
       # (it infers the format from the 64-hex GITHUB_SHA). fetch-depth 0 brings main and the
@@ -66,35 +81,28 @@ jobs:
         run: npm run check
       - name: Pack
         id: pack
-        run: |
-          npm pack --json > pack.json
-          node - <<'JS'
-          const fs = require("node:fs");
-          const crypto = require("node:crypto");
-          const [p] = JSON.parse(fs.readFileSync("pack.json", "utf8"));
-          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-          const sri = "sha512-" + crypto.createHash("sha512").update(fs.readFileSync(p.filename)).digest("base64");
-          if (sri !== p.integrity) throw new Error(`integrity mismatch: ${sri} vs ${p.integrity}`);
-          if (p.name !== pkg.name || p.version !== process.env.VERSION) throw new Error(`packed ${p.name}@${p.version}, expected ${pkg.name}@${process.env.VERSION}`);
-          const files = new Set(p.files.map((f) => f.path));
-          const targets = Object.values(pkg.exports).flatMap((e) => typeof e === "string" ? [e] : Object.values(e)).map((t) => t.replace(/^\.\//, ""));
-          const missing = targets.filter((t) => !files.has(t));
-          if (missing.length) throw new Error(`exports targets missing from the tarball: ${missing.join(", ")}`);
-          const out = [`tarball=${p.filename}`, `integrity=${p.integrity}`, `shasum=${p.shasum}`].join("\n");
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, out + "\n");
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
-            `### ${p.name}@${p.version}`, "",
-            "| | |", "|---|---|",
-            `| commit | \`${process.env.GITHUB_SHA}\` |`,
-            `| tag | \`${process.env.GITHUB_REF_NAME}\` → dist-tag \`${process.env.DIST_TAG}\` |`,
-            `| tarball | \`${p.filename}\`, ${p.entryCount} files, ${p.size} B |`,
-            `| shasum | \`${p.shasum}\` |`,
-            `| integrity | \`${p.integrity}\` |`, ""].join("\n"));
-          console.log(out);
-          JS
+        run: node scripts/release/pack.mjs
         env:
           VERSION: ${{ steps.guard.outputs.version }}
+      - name: Release summary
+        env:
+          COMMIT: ${{ steps.guard.outputs.commit }}
+          OBJECT_FORMAT: ${{ steps.guard.outputs.object_format }}
           DIST_TAG: ${{ steps.guard.outputs.dist_tag }}
+          FIRST_PUBLISH: ${{ steps.guard.outputs.first_publish }}
+        run: |
+          {
+            echo "| | |"
+            echo "|---|---|"
+            echo "| tag | \`${GITHUB_REF_NAME}\` → dist-tag \`${DIST_TAG}\` |"
+            echo "| object format | ${OBJECT_FORMAT} (commit \`${COMMIT}\`) |"
+            if [ "$FIRST_PUBLISH" = true ]; then
+              echo "| registry | package not found: **first publish, by hand**. The publish job will be skipped. |"
+            else
+              echo "| registry | package exists: the publish job runs after smoke |"
+            fi
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-tarball
@@ -117,7 +125,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/release
+          sparse-checkout: |
+            /scripts/release/
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
@@ -125,40 +135,97 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-tarball
-          path: tarball
-      - run: node scripts/release/smoke.mjs "tarball/$TARBALL"
+          path: ${{ runner.temp }}/tarball
+      - run: node scripts/release/smoke.mjs "$RUNNER_TEMP/tarball/$TARBALL"
         env:
           TARBALL: ${{ needs.verify.outputs.tarball }}
 
+  # The package is not on the registry yet. Trusted Publishing cannot be configured for it, so
+  # this run stops after verify and smoke; the npm account owner publishes this version by hand
+  # from a clean clone of the tag, and checks that the hand-made tarball equals the one below.
+  first-publish:
+    name: first publish (by hand, not from CI)
+    needs: [verify, smoke]
+    if: needs.verify.outputs.first_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      NAME: ${{ needs.verify.outputs.name }}
+      VERSION: ${{ needs.verify.outputs.version }}
+      COMMIT: ${{ needs.verify.outputs.commit }}
+      OBJECT_FORMAT: ${{ needs.verify.outputs.object_format }}
+      TARBALL: ${{ needs.verify.outputs.tarball }}
+      FILES: ${{ needs.verify.outputs.files }}
+      SIZE: ${{ needs.verify.outputs.size }}
+      SHASUM: ${{ needs.verify.outputs.shasum }}
+      INTEGRITY: ${{ needs.verify.outputs.integrity }}
+    steps:
+      - name: Values the hand-made tarball must match
+        run: |
+          {
+            echo "## ${NAME}@${VERSION}: first publish is done by hand"
+            echo
+            echo "${NAME} is not on the registry yet, and npm Trusted Publishing can only be set up for a package"
+            echo "that exists, so this run did not publish (the publish job is skipped on purpose)."
+            echo "The npm account owner publishes this version by hand from a clean clone of \`${GITHUB_REF_NAME}\`"
+            echo "(RELEASING.md, \"First publish\"). **Publish only if the hand-made tarball matches every value below.**"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| tag | \`${GITHUB_REF_NAME}\` |"
+            echo "| commit (\`git rev-parse HEAD\` in the clone) | \`${COMMIT}\` (${OBJECT_FORMAT}) |"
+            echo "| tarball | \`${TARBALL}\` |"
+            echo "| files / size | ${FILES} files, ${SIZE} B |"
+            echo "| \`shasum ${TARBALL}\` | \`${SHASUM}\` |"
+            echo "| integrity | \`${INTEGRITY}\` |"
+            echo
+            echo "Built, checked and smoke-tested on Node 18, 20, 22, 24 in this run."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=first publish by hand::${NAME}@${VERSION} was not published by CI (package not on the registry yet). Hand-made ${TARBALL} must have shasum ${SHASUM}, integrity ${INTEGRITY}."
+
   publish:
     needs: [verify, smoke]
+    # Only when the guard saw the package on the registry. Any other value ("true", "unknown",
+    # empty) skips publishing.
+    if: needs.verify.outputs.first_publish == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: npm
-      url: https://www.npmjs.com/package/learnts/v/${{ needs.verify.outputs.version }}
+      url: https://www.npmjs.com/package/${{ needs.verify.outputs.name }}/v/${{ needs.verify.outputs.version }}
     permissions:
       contents: read
       id-token: write
     env:
+      NAME: ${{ needs.verify.outputs.name }}
       TARBALL: ${{ needs.verify.outputs.tarball }}
       INTEGRITY: ${{ needs.verify.outputs.integrity }}
+      SHASUM: ${{ needs.verify.outputs.shasum }}
       VERSION: ${{ needs.verify.outputs.version }}
       DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
       PUBLISH_MODE: ${{ vars.NPM_PUBLISH_MODE || 'publish' }}
       NPM_CONFIG_PROVENANCE: ${{ vars.NPM_PROVENANCE || 'true' }}
     steps:
+      - name: Check settings
+        run: |
+          case "$PUBLISH_MODE" in publish|stage) ;; *) echo "::error::NPM_PUBLISH_MODE must be publish or stage, got '$PUBLISH_MODE'"; exit 1;; esac
+          case "$NPM_CONFIG_PROVENANCE" in true) ;; false) echo "::warning title=provenance off::NPM_PROVENANCE=false: ${VERSION} is published without provenance";; *) echo "::error::NPM_PROVENANCE must be true or false, got '$NPM_CONFIG_PROVENANCE'"; exit 1;; esac
+      # Non-cone sparse checkout: only scripts/release/. (Cone mode also brings every file at the
+      # repository root, e.g. a future .npmrc, which npm would read.)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/release
+          sparse-checkout: |
+            /scripts/release/
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-tarball
-          path: tarball
+          path: ${{ runner.temp }}/tarball
       - name: Check the tarball is the one verify built
         run: |
-          got="sha512-$(openssl dgst -sha512 -binary "tarball/$TARBALL" | base64 -w0)"
+          got="sha512-$(openssl dgst -sha512 -binary "$RUNNER_TEMP/tarball/$TARBALL" | base64 -w0)"
           echo "built:      $INTEGRITY"
           echo "downloaded: $got"
           test "$got" = "$INTEGRITY"
@@ -167,35 +234,46 @@ jobs:
           node-version: '24'
           check-latest: true
           package-manager-cache: false
-      - name: Install npm ${{ env.NPM_VERSION }}
+      - name: Install npm ${{ env.NPM_VERSION }} (sha512-checked)
+        working-directory: ${{ runner.temp }}
         run: |
-          npm install --global --no-audit --no-fund "npm@${NPM_VERSION}"
+          curl -fsSL --retry 3 -o npm.tgz "https://registry.npmjs.org/npm/-/npm-${NPM_VERSION}.tgz"
+          got="sha512-$(openssl dgst -sha512 -binary npm.tgz | base64 -w0)"
+          if [ "$got" != "$NPM_INTEGRITY" ]; then echo "::error::npm-${NPM_VERSION}.tgz is $got, expected $NPM_INTEGRITY"; exit 1; fi
+          # npm bundles its dependencies, so --offline installs it without fetching anything else.
+          npm install --global --offline --no-audit --no-fund ./npm.tgz
           test "$(npm --version)" = "$NPM_VERSION"
           echo "node $(node --version), npm $(npm --version)"
-      - name: Check settings
+      # npm runs in an empty directory, so no project .npmrc or package.json can change what it does.
+      - name: npm ${{ env.PUBLISH_MODE == 'stage' && 'stage publish' || 'publish' }} ${{ env.NAME }}@${{ env.VERSION }} (dist-tag ${{ env.DIST_TAG }})
         run: |
-          case "$PUBLISH_MODE" in publish|stage) ;; *) echo "::error::NPM_PUBLISH_MODE must be publish or stage, got '$PUBLISH_MODE'"; exit 1;; esac
-          case "$NPM_CONFIG_PROVENANCE" in true) ;; false) echo "::warning title=provenance off::NPM_PROVENANCE=false: ${VERSION} is published without provenance";; *) echo "::error::NPM_PROVENANCE must be true or false, got '$NPM_CONFIG_PROVENANCE'"; exit 1;; esac
-      - name: npm ${{ env.PUBLISH_MODE == 'stage' && 'stage publish' || 'publish' }} learnts@${{ env.VERSION }} (dist-tag ${{ env.DIST_TAG }})
-        run: |
+          mkdir -p "$RUNNER_TEMP/publish" && cd "$RUNNER_TEMP/publish"
           # "latest" is npm's default; leaving --tag off keeps npm's own refusal to move latest
           # to a lower version than the one already published (e.g. two releases racing).
           tag_args=()
           if [ "$DIST_TAG" != latest ]; then tag_args=(--tag "$DIST_TAG"); fi
           if [ "$PUBLISH_MODE" = stage ]; then
-            npm stage publish "tarball/$TARBALL" --access public "${tag_args[@]}"
+            npm stage publish "$RUNNER_TEMP/tarball/$TARBALL" --access public "${tag_args[@]}"
           else
-            npm publish "tarball/$TARBALL" --access public "${tag_args[@]}"
+            npm publish "$RUNNER_TEMP/tarball/$TARBALL" --access public "${tag_args[@]}"
           fi
       - name: Read the published version back from the registry
         if: env.PUBLISH_MODE == 'publish'
-        run: node scripts/release/verify-published.mjs learnts "$VERSION" "$INTEGRITY" "$NPM_CONFIG_PROVENANCE"
+        run: node scripts/release/verify-published.mjs "$NAME" "$VERSION" "$INTEGRITY" "$NPM_CONFIG_PROVENANCE"
       - name: Summary
         run: |
           {
             if [ "$PUBLISH_MODE" = stage ]; then
-              echo "learnts@${VERSION} is **staged** (dist-tag \`${DIST_TAG}\`). Approve it with 2FA: npmjs.com > Staged Packages, or \`npm stage approve <stage-id>\`."
+              echo "${NAME}@${VERSION} is **staged** (dist-tag \`${DIST_TAG}\`), not yet public."
+              echo
+              echo "Before approving, check the staged tarball is this run's (shasum \`${SHASUM}\`):"
+              echo
+              echo "\`\`\`sh"
+              echo "npm stage list ${NAME}            # note the stage id of ${VERSION}"
+              echo "npm stage download <stage-id>     # then: shasum <downloaded .tgz>  ->  ${SHASUM}"
+              echo "npm stage approve <stage-id>      # 2FA; or npmjs.com > Staged Packages"
+              echo "\`\`\`"
             else
-              echo "Published learnts@${VERSION} (dist-tag \`${DIST_TAG}\`, provenance ${NPM_CONFIG_PROVENANCE}): https://www.npmjs.com/package/learnts/v/${VERSION}"
+              echo "Published ${NAME}@${VERSION} (dist-tag \`${DIST_TAG}\`, provenance ${NPM_CONFIG_PROVENANCE}): https://www.npmjs.com/package/${NAME}/v/${VERSION}"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

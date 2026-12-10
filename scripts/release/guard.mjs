@@ -7,6 +7,14 @@
 //   node scripts/release/guard.mjs v0.1.1 --offline  # skip the registry lookup
 //
 // Node >= 18, no dependencies. Exit code 0 = go, 1 = stop (reasons printed).
+// The package name comes from package.json (scoped names such as @scope/name are fine).
+//
+// Outputs (to $GITHUB_OUTPUT): name, version, dist_tag, commit, object_format, and first_publish:
+//   "false"  the package exists on the registry: the workflow publishes this version;
+//   "true"   the registry answered 404 for the package: npm Trusted Publishing cannot be set up for
+//            a package that does not exist, so the workflow only verifies and smoke-tests, and the
+//            npm account owner publishes this first version by hand (RELEASING.md).
+// If the registry cannot be reached or answers anything else, the guard fails: nothing is published.
 // Behind an HTTP proxy (HTTPS_PROXY), run with NODE_USE_ENV_PROXY=1 so fetch() uses it.
 import { execFileSync } from "node:child_process";
 import { readFileSync, appendFileSync } from "node:fs";
@@ -62,13 +70,17 @@ if (!new RegExp(`^## \\[${esc}\\]`, "m").test(changelog)) fail(`CHANGELOG.md has
 
 // 5. Registry: this version must not exist; "latest" must not move backwards.
 let registryNote = offline ? "skipped (--offline)" : "not checked";
+let firstPublish = "unknown"; // stays "unknown" offline; the workflow then neither publishes nor reports a first publish
 if (!offline && version) {
   const url = `${registry}/${encodeURIComponent(pkg.name).replace(/^%40/, "@")}`;
   let res;
   try { res = await fetch(url, { headers: { accept: "application/vnd.npm.install-v1+json" } }); }
   catch (e) { fail(`registry lookup failed (${url}): ${e.cause?.message ?? e.message}`); registryNote = "lookup failed"; }
-  if (res && res.status === 404) registryNote = `${pkg.name} is not on the registry yet (first publish)`;
-  else if (res && res.ok) {
+  if (res && res.status === 404) {
+    firstPublish = "true";
+    registryNote = `${pkg.name} is not on the registry yet: first publish, by hand (the workflow will not publish)`;
+  } else if (res && res.ok) {
+    firstPublish = "false";
     const doc = await res.json();
     const versions = Object.keys(doc.versions ?? {});
     if (versions.includes(version)) fail(`${pkg.name}@${version} is already on the registry; bump the version`);
@@ -96,6 +108,7 @@ function cmp(a, b) {
   return 0;
 }
 
+console.log(`package:       ${pkg.name}`);
 console.log(`tag:           ${tag}`);
 console.log(`version:       ${version}  (dist-tag ${distTag})`);
 console.log(`commit:        ${head}  (object format ${objectFormat})`);
@@ -107,6 +120,7 @@ if (problems.length) {
   process.exit(1);
 }
 if (process.env.GITHUB_OUTPUT) {
-  appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ndist_tag=${distTag}\ncommit=${head}\nobject_format=${objectFormat}\n`);
+  appendFileSync(process.env.GITHUB_OUTPUT, [`name=${pkg.name}`, `version=${version}`, `dist_tag=${distTag}`,
+    `commit=${head}`, `object_format=${objectFormat}`, `first_publish=${firstPublish}`].join("\n") + "\n");
 }
 console.log("release guard: OK");

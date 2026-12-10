@@ -3,8 +3,10 @@
 // tarball we built (same sha512 integrity) and, when expected, that it carries provenance.
 //
 //   node scripts/release/verify-published.mjs <name> <version> <sha512-integrity> <provenance:true|false>
+//   e.g. node scripts/release/verify-published.mjs @r-hashi01/learnts 0.1.1 sha512-... false
 //
 // Node >= 18, no dependencies. Retries for a few minutes (registry propagation).
+// Behind an HTTP proxy (HTTPS_PROXY), run with NODE_USE_ENV_PROXY=1 so fetch() uses it.
 const [name, version, integrity, provenance] = process.argv.slice(2);
 if (!name || !version || !integrity) {
   console.error("usage: verify-published.mjs <name> <version> <integrity> <provenance:true|false>");
@@ -29,7 +31,7 @@ for (let attempt = 1; attempt <= 20; attempt++) {
         console.error(`::error title=provenance missing::${name}@${version} has no provenance attestation (dist.attestations=${JSON.stringify(att ?? null)})`);
         process.exit(1);
       }
-      console.log(`registry: ${name}@${version} integrity matches the built tarball`);
+      console.log(`registry: ${name}@${version} integrity matches the built tarball (shasum ${doc.dist?.shasum})`);
       console.log(`provenance: ${att?.provenance ? att.provenance.predicateType + " (" + att.url + ")" : "none"}`);
       process.exit(0);
     }
