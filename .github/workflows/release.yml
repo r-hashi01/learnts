@@ -1,51 +1,42 @@
-# Release: pushing an annotated tag v<version> stages that version on npm (default) or publishes it.
+# Release: merging a release pull request into main stages that version on npm. RELEASING.md has the
+# rules and the procedure. Every push to main runs this workflow; most pushes release nothing.
 #
-#   verify        (no credentials)  settings check -> guard -> npm ci -> npm run check -> pack -> upload
-#   smoke         (no credentials)  install that tarball as a consumer on Node 18/20/22/24
-#   publish       (OIDC only)       re-check the tarball's sha512 -> `npm stage publish <tarball>`
-#                                   (default) or `npm publish <tarball>`; nothing from the repository
-#                                   is checked out or run in this job
-#   read-back     (read-only)       direct mode only: read the version back from the registry and
-#                                   compare integrity and provenance (in stage mode this is done after
-#                                   the npm account owner approves; RELEASING.md)
-#   first-publish (no credentials)  only for FIRST_NPM_VERSION while the package is not on the registry:
-#                                   nothing is published; the job summary lists the values the npm
-#                                   account owner's hand-made tarball must match (RELEASING.md)
+#   plan     (read-only)            scripts/release/plan.mjs: package.json version V; if the tag v<V> exists,
+#                                   nothing to release (the other jobs are skipped and the run succeeds)
+#   verify   (read-only)            guard.mjs (merge commit of a pull request, CHANGELOG, inspected values,
+#                                   release tags, history, registry) -> npm ci -> npm run check -> pack ->
+#                                   inspected.mjs check (content sha256 and file count = the inspected
+#                                   values of V, or stop) -> upload the tarball
+#   smoke    (read-only)            install that tarball as a consumer on Node 18/20/22/24
+#   tag      (contents: write only) create the annotated tag v<V> at the merge commit and push it; the push
+#                                   fails if v<V> exists (the lock: a version is never staged twice).
+#                                   No checkout, no code from the repository
+#   publish  (OIDC id-token only)   re-check the tarball's sha512, `npm stage publish <tarball>` with
+#                                   provenance; no checkout, no code from the repository. Nothing is public
+#                                   until the npm account owner approves the stage with 2FA
 #
-# Authentication is npm Trusted Publishing (OIDC); no npm token is stored in this repository.
-# The trusted publisher on npmjs.com must name this file (release.yml) and environment "npm".
-# The package name is always read from package.json.
-#
-# Who makes a version public is decided on npm, not here: the trusted publisher of this package
-# allows `npm stage publish` only, so a run stages the version and it goes public only when the npm
-# account owner approves it with 2FA. The default below (stage) matches that. A repository variable
-# can change it (Settings > Secrets and variables > Actions > Variables), but only to values that
-# the trusted publisher also allows:
-#   NPM_PUBLISH_MODE  unset or "stage" (default): `npm stage publish`.
-#                     "publish": `npm publish` (refused by npm unless the trusted publisher also has
-#                     `npm publish` allowed). Any other value fails the run before anything is built.
-#   NPM_PROVENANCE    unset or "true" (default): provenance is requested explicitly, so a provenance
-#                     failure fails the publish instead of being skipped silently. "false": none.
-#
-# See RELEASING.md for the procedure and for what to do when a step fails.
+# Authentication is npm Trusted Publishing (OIDC); no npm token is stored in this repository. The trusted
+# publisher on npmjs.com names this file (release.yml) and environment "npm", and allows only
+# `npm stage publish`. The environment "npm" accepts deployments from main only (RELEASING.md, GitHub
+# settings). The package name is always read from package.json.
 name: Release
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
 
 permissions: {}
 
-# One run per tag; never cancel a release that has started. (A single shared group would
-# silently cancel a pending run when a third tag arrives.)
+# One release run at a time; a running release is never cancelled. GitHub keeps one pending run in a
+# group and cancels an older pending run when a newer one arrives: the newer run's plan sees the same
+# untagged version and releases it from its own (later) merge commit, still only with the inspected
+# content; if that later merge also changed the version, guard.mjs fails and names the version that was
+# passed over (check 8). So a release is never dropped silently.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  # The only version that may be released while the package is not on the registry (it is published
-  # by hand, see first-publish). For any other version a registry 404 fails the guard.
-  FIRST_NPM_VERSION: '0.1.1'
   # npm >= 11.5.1 for trusted publishing, >= 11.15.0 for `npm stage`; 12.x needs Node ^24.15.0.
   # The tarball is checked against this sha512 before it is installed in the publish job
   # (from https://registry.npmjs.org/npm/<version> dist.integrity; update both together).
@@ -53,48 +44,17 @@ env:
   NPM_INTEGRITY: 'sha512-ovmNRRe76Jvcp1E6iOePQ6H9Zr4XMOrqgfaeGNhtRvP3XSl2Lo/a9C1N5/jRlLLrsqCem/omgGdZHpZ5a6yn1Q=='
 
 jobs:
-  verify:
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
-      name: ${{ steps.guard.outputs.name }}
-      version: ${{ steps.guard.outputs.version }}
-      dist_tag: ${{ steps.guard.outputs.dist_tag }}
-      commit: ${{ steps.guard.outputs.commit }}
-      object_format: ${{ steps.guard.outputs.object_format }}
-      first_publish: ${{ steps.guard.outputs.first_publish }}
-      publish_mode: ${{ steps.settings.outputs.publish_mode }}
-      provenance: ${{ steps.settings.outputs.provenance }}
-      tarball: ${{ steps.pack.outputs.tarball }}
-      integrity: ${{ steps.pack.outputs.integrity }}
-      shasum: ${{ steps.pack.outputs.shasum }}
-      files: ${{ steps.pack.outputs.files }}
-      size: ${{ steps.pack.outputs.size }}
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
     steps:
-      # Checked first, so a wrong value stops the run before anything is built.
-      - name: Release settings (NPM_PUBLISH_MODE, NPM_PROVENANCE)
-        id: settings
-        env:
-          PUBLISH_MODE: ${{ vars.NPM_PUBLISH_MODE || 'stage' }}
-          PROVENANCE: ${{ vars.NPM_PROVENANCE || 'true' }}
-        run: |
-          case "$PUBLISH_MODE" in
-            stage) echo "publish mode: stage (npm stage publish; the npm account owner approves with 2FA)";;
-            publish) echo "::notice title=direct publish::NPM_PUBLISH_MODE=publish: npm publish without a staging step (the trusted publisher must allow npm publish)";;
-            *) echo "::error::NPM_PUBLISH_MODE must be unset, stage or publish, got '$PUBLISH_MODE'"; exit 1;;
-          esac
-          case "$PROVENANCE" in
-            true) ;;
-            false) echo "::warning title=provenance off::NPM_PROVENANCE=false: this version is published without provenance";;
-            *) echo "::error::NPM_PROVENANCE must be unset, true or false, got '$PROVENANCE'"; exit 1;;
-          esac
-          echo "publish_mode=$PUBLISH_MODE" >> "$GITHUB_OUTPUT"
-          echo "provenance=$PROVENANCE" >> "$GITHUB_OUTPUT"
-      # SHA-256 repository: actions/checkout >= v6.0.3 runs `git init --object-format=sha256`
-      # (it infers the format from the 64-hex GITHUB_SHA). fetch-depth 0 brings main and the
-      # annotated tag object so the guard can check both.
+      # SHA-256 repository: actions/checkout >= v6.0.3 runs `git init --object-format=sha256` (it infers
+      # the format from the 64-hex GITHUB_SHA). fetch-depth 0 brings the history and the tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -103,9 +63,50 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Release guard (tag, package.json, CHANGELOG, main, registry)
+      - name: Release plan (is there an untagged version in package.json?)
+        id: plan
+        run: node scripts/release/plan.mjs
+
+  verify:
+    needs: plan
+    # Only "true" goes on; "false", empty or anything else releases nothing.
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      name: ${{ steps.guard.outputs.name }}
+      version: ${{ steps.guard.outputs.version }}
+      tag: ${{ steps.guard.outputs.tag }}
+      dist_tag: ${{ steps.guard.outputs.dist_tag }}
+      commit: ${{ steps.guard.outputs.commit }}
+      object_format: ${{ steps.guard.outputs.object_format }}
+      pr_head: ${{ steps.guard.outputs.pr_head }}
+      tarball: ${{ steps.pack.outputs.tarball }}
+      integrity: ${{ steps.pack.outputs.integrity }}
+      shasum: ${{ steps.pack.outputs.shasum }}
+      content: ${{ steps.pack.outputs.content }}
+      files: ${{ steps.pack.outputs.files }}
+      size: ${{ steps.pack.outputs.size }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Release guard (merge commit, CHANGELOG, inspected values, tags, history, registry)
         id: guard
-        run: node scripts/release/guard.mjs "$GITHUB_REF_NAME"
+        run: node scripts/release/guard.mjs
+      - name: Plan and guard agree on the version
+        env:
+          PLANNED: ${{ needs.plan.outputs.version }}
+          GUARDED: ${{ steps.guard.outputs.version }}
+        run: |
+          if [ -z "$PLANNED" ] || [ "$PLANNED" != "$GUARDED" ]; then echo "::error::plan version '$PLANNED' != guard version '$GUARDED'"; exit 1; fi
       - run: npm ci
       - name: npm run check (typecheck, type tests, vitest, build, dist checks)
         run: npm run check
@@ -114,31 +115,36 @@ jobs:
         run: node scripts/release/pack.mjs
         env:
           VERSION: ${{ steps.guard.outputs.version }}
+      - name: Content and file count are the inspected values
+        env:
+          VERSION: ${{ steps.guard.outputs.version }}
+          CONTENT: ${{ steps.pack.outputs.content }}
+          FILES: ${{ steps.pack.outputs.files }}
+          SHASUM: ${{ steps.pack.outputs.shasum }}
+        run: node scripts/release/inspected.mjs check "$VERSION" "$CONTENT" "$FILES" "$SHASUM"
       - name: Release summary
         env:
+          NAME: ${{ steps.guard.outputs.name }}
+          VERSION: ${{ steps.guard.outputs.version }}
+          TAG: ${{ steps.guard.outputs.tag }}
           COMMIT: ${{ steps.guard.outputs.commit }}
+          PR_HEAD: ${{ steps.guard.outputs.pr_head }}
           OBJECT_FORMAT: ${{ steps.guard.outputs.object_format }}
           DIST_TAG: ${{ steps.guard.outputs.dist_tag }}
-          FIRST_PUBLISH: ${{ steps.guard.outputs.first_publish }}
-          PUBLISH_MODE: ${{ steps.settings.outputs.publish_mode }}
-          PROVENANCE: ${{ steps.settings.outputs.provenance }}
           SHASUM: ${{ steps.pack.outputs.shasum }}
+          CONTENT: ${{ steps.pack.outputs.content }}
           INTEGRITY: ${{ steps.pack.outputs.integrity }}
         run: |
           {
+            echo "## Release ${NAME}@${VERSION}"
+            echo
             echo "| | |"
             echo "|---|---|"
-            echo "| tag | \`${GITHUB_REF_NAME}\` → dist-tag \`${DIST_TAG}\` |"
-            echo "| object format | ${OBJECT_FORMAT} (commit \`${COMMIT}\`) |"
+            echo "| merge commit | \`${COMMIT}\` (${OBJECT_FORMAT}); pull request head \`${PR_HEAD}\` |"
+            echo "| tag (created after smoke) | \`${TAG}\` → dist-tag \`${DIST_TAG}\` |"
+            echo "| content sha256 | \`${CONTENT}\` (the inspected value) |"
             echo "| tarball shasum | \`${SHASUM}\` |"
             echo "| tarball integrity | \`${INTEGRITY}\` |"
-            if [ "$FIRST_PUBLISH" = true ]; then
-              echo "| registry | package not found: **first publish, by hand**. The publish job will be skipped. |"
-            elif [ "$PUBLISH_MODE" = stage ]; then
-              echo "| registry | package exists: after smoke, the publish job runs \`npm stage publish\` (provenance ${PROVENANCE}); the npm account owner approves |"
-            else
-              echo "| registry | package exists: after smoke, the publish job runs \`npm publish\` (provenance ${PROVENANCE}) |"
-            fi
             echo
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -178,55 +184,82 @@ jobs:
         env:
           TARBALL: ${{ needs.verify.outputs.tarball }}
 
-  # The package is not on the registry yet. Trusted Publishing cannot be configured for it, so
-  # this run stops after verify and smoke; the npm account owner publishes this version by hand
-  # from a clean clone of the tag, and checks that the hand-made tarball equals the one below.
-  first-publish:
-    name: first publish (by hand, not from CI)
+  # The tag is the lock: it is created only after verify (inspected values) and smoke passed, and before
+  # anything is staged. The push of a tag that exists is refused (by git, and by the tag ruleset), so a
+  # second run for the same version stops here. This job has contents: write and nothing else: it checks
+  # out nothing and runs no code from the repository (git fetches the one commit as data, then tags it).
+  tag:
     needs: [verify, smoke]
-    if: needs.verify.outputs.first_publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.tag.outputs.commit }}
+      tag_object: ${{ steps.tag.outputs.tag_object }}
     env:
       NAME: ${{ needs.verify.outputs.name }}
       VERSION: ${{ needs.verify.outputs.version }}
+      TAG: ${{ needs.verify.outputs.tag }}
       COMMIT: ${{ needs.verify.outputs.commit }}
+      PR_HEAD: ${{ needs.verify.outputs.pr_head }}
       OBJECT_FORMAT: ${{ needs.verify.outputs.object_format }}
-      TARBALL: ${{ needs.verify.outputs.tarball }}
+      CONTENT: ${{ needs.verify.outputs.content }}
       FILES: ${{ needs.verify.outputs.files }}
-      SIZE: ${{ needs.verify.outputs.size }}
       SHASUM: ${{ needs.verify.outputs.shasum }}
-      INTEGRITY: ${{ needs.verify.outputs.integrity }}
     steps:
-      - name: Values the hand-made tarball must match
+      - name: Create the annotated tag ${{ env.TAG }} at the merge commit
+        id: tag
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
         run: |
-          {
-            echo "## ${NAME}@${VERSION}: first publish is done by hand"
-            echo
-            echo "${NAME} is not on the registry yet, and npm Trusted Publishing can only be set up for a package"
-            echo "that exists, so this run did not publish (the publish job is skipped on purpose)."
-            echo "The npm account owner publishes this version by hand from a clean clone of \`${GITHUB_REF_NAME}\`"
-            echo "(RELEASING.md, \"First publish\"). **Publish only if the hand-made tarball matches every value below.**"
-            echo
-            echo "| | |"
-            echo "|---|---|"
-            echo "| tag | \`${GITHUB_REF_NAME}\` |"
-            echo "| commit (\`git rev-parse HEAD\` in the clone) | \`${COMMIT}\` (${OBJECT_FORMAT}) |"
-            echo "| tarball | \`${TARBALL}\` |"
-            echo "| files / size | ${FILES} files, ${SIZE} B |"
-            echo "| \`shasum ${TARBALL}\` | \`${SHASUM}\` |"
-            echo "| integrity | \`${INTEGRITY}\` |"
-            echo
-            echo "Built, checked and smoke-tested on Node 18, 20, 22, 24 in this run."
-          } >> "$GITHUB_STEP_SUMMARY"
-          echo "::notice title=first publish by hand::${NAME}@${VERSION} was not published by CI (package not on the registry yet). Hand-made ${TARBALL} must have shasum ${SHASUM}, integrity ${INTEGRITY}."
+          case "$TAG" in "v$VERSION") ;; *) echo "::error::tag '$TAG' is not v$VERSION"; exit 1;; esac
+          case "$OBJECT_FORMAT" in sha1|sha256) ;; *) echo "::error::object format '$OBJECT_FORMAT'"; exit 1;; esac
+          if ! [[ "$COMMIT" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || [ "$COMMIT" != "$GITHUB_SHA" ]; then
+            echo "::error::commit '$COMMIT' is not this run's GITHUB_SHA $GITHUB_SHA"; exit 1
+          fi
+          d="$RUNNER_TEMP/tag-repo"
+          git init -q --object-format="$OBJECT_FORMAT" "$d"
+          cd "$d"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          # The lock, part 1: the tag must not exist on GitHub yet (ls-remote exits 2 when nothing matches).
+          set +e
+          git ls-remote --exit-code origin "refs/tags/$TAG" > "$RUNNER_TEMP/ls-remote.txt"
+          rc=$?
+          set -e
+          if [ "$rc" -ne 2 ]; then
+            echo "::error title=tag exists::$TAG already exists on GitHub (or ls-remote failed, exit $rc): $(cat "$RUNNER_TEMP/ls-remote.txt"). Nothing is staged by this run."
+            exit 1
+          fi
+          git fetch -q --no-tags --depth=1 origin "$COMMIT"
+          test "$(git rev-parse FETCH_HEAD)" = "$COMMIT"
+          msg="$(printf '%s %s\n\nmerge commit %s\npull request head %s\ncontent sha256 %s, %s files\ntarball shasum %s\nrun %s/%s/actions/runs/%s attempt %s' \
+            "$NAME" "$VERSION" "$COMMIT" "$PR_HEAD" "$CONTENT" "$FILES" "$SHASUM" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT")"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            tag -a "$TAG" -m "$msg" "$COMMIT"
+          obj="$(git rev-parse "refs/tags/$TAG")"
+          # The lock, part 2: not forced, so if the tag appeared on GitHub meanwhile (with another object:
+          # the message names the run and attempt), the push is refused; the tag ruleset refuses updates too.
+          git push origin "refs/tags/$TAG:refs/tags/$TAG"
+          remote="$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
+          printf '%s\n' "$remote"
+          got_obj="$(printf '%s\n' "$remote" | awk -v r="refs/tags/$TAG" '$2 == r { print $1 }')"
+          got_commit="$(printf '%s\n' "$remote" | awk -v r="refs/tags/$TAG^{}" '$2 == r { print $1 }')"
+          if [ "$got_obj" != "$obj" ] || [ "$got_commit" != "$COMMIT" ]; then
+            echo "::error::$TAG on GitHub is $got_obj -> $got_commit, expected $obj -> $COMMIT"; exit 1
+          fi
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "tag_object=$obj" >> "$GITHUB_OUTPUT"
+          echo "::notice title=tag created::tag=$TAG object=$obj commit=$COMMIT"
 
   publish:
-    needs: [verify, smoke]
-    # Only when the guard saw the package on the registry. Any other value ("true", "unknown",
-    # empty) skips publishing.
-    if: needs.verify.outputs.first_publish == 'false'
+    needs: [verify, smoke, tag]
+    # Only when the tag job created the tag at the commit verify checked.
+    if: needs.tag.outputs.commit != '' && needs.tag.outputs.commit == needs.verify.outputs.commit
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -243,18 +276,22 @@ jobs:
       TARBALL: ${{ needs.verify.outputs.tarball }}
       INTEGRITY: ${{ needs.verify.outputs.integrity }}
       SHASUM: ${{ needs.verify.outputs.shasum }}
+      CONTENT: ${{ needs.verify.outputs.content }}
       VERSION: ${{ needs.verify.outputs.version }}
+      TAG: ${{ needs.verify.outputs.tag }}
       DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
       COMMIT: ${{ needs.verify.outputs.commit }}
-      PUBLISH_MODE: ${{ needs.verify.outputs.publish_mode }}
-      NPM_CONFIG_PROVENANCE: ${{ needs.verify.outputs.provenance }}
+      TAG_COMMIT: ${{ needs.tag.outputs.commit }}
+      # Provenance is always requested explicitly: if it cannot be generated, the stage fails instead of
+      # npm's automatic mode skipping it silently.
+      NPM_CONFIG_PROVENANCE: 'true'
     # No checkout: this job runs no code from the repository, only the runner's tools and the npm
-    # installed below (sha512-checked). What it publishes is the tarball verify built and smoke tested.
+    # installed below (sha512-checked). What it stages is the tarball verify built and smoke tested.
     steps:
-      - name: Check settings
+      - name: Check the inputs
         run: |
-          case "$PUBLISH_MODE" in publish|stage) ;; *) echo "::error::publish mode '$PUBLISH_MODE'"; exit 1;; esac
-          case "$NPM_CONFIG_PROVENANCE" in true|false) ;; *) echo "::error::provenance '$NPM_CONFIG_PROVENANCE'"; exit 1;; esac
+          if [ "$COMMIT" != "$GITHUB_SHA" ] || [ "$TAG_COMMIT" != "$COMMIT" ]; then echo "::error::commit $COMMIT, tag commit $TAG_COMMIT, GITHUB_SHA $GITHUB_SHA differ"; exit 1; fi
+          case "$DIST_TAG" in latest|next) ;; *) echo "::error::dist-tag '$DIST_TAG'"; exit 1;; esac
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-tarball
@@ -281,44 +318,33 @@ jobs:
           test "$(npm --version)" = "$NPM_VERSION"
           echo "node $(node --version), npm $(npm --version)"
       # npm runs in an empty directory, so no .npmrc or package.json can change what it does.
-      - name: npm ${{ env.PUBLISH_MODE == 'stage' && 'stage publish' || 'publish' }} ${{ env.NAME }}@${{ env.VERSION }} (dist-tag ${{ env.DIST_TAG }})
+      # --loglevel verbose: a failed OIDC token exchange is logged only at verbose (npm 12.2.3 lib/utils/oidc.js).
+      - name: npm stage publish ${{ env.NAME }}@${{ env.VERSION }} (dist-tag ${{ env.DIST_TAG }})
         id: npm
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/publish" && cd "$RUNNER_TEMP/publish"
           # "latest" is npm's default; leaving --tag off keeps npm's own refusal to move latest
-          # to a lower version than the one already published (e.g. two releases racing).
+          # to a lower version than the one already published.
           tag_args=()
           if [ "$DIST_TAG" != latest ]; then tag_args=(--tag "$DIST_TAG"); fi
-          if [ "$PUBLISH_MODE" = stage ]; then
-            # shell: bash runs with -o pipefail, so a failing npm fails the step despite the tee.
-            npm stage publish "$RUNNER_TEMP/tarball/$TARBALL" --access public "${tag_args[@]}" 2>&1 | tee "$RUNNER_TEMP/npm.log"
-            # npm prints "+ <name>@<version> (staged with id <uuid>)".
-            stage_id="$(sed -n 's/.*(staged with id \([0-9A-Fa-f-]\{36\}\)).*/\1/p' "$RUNNER_TEMP/npm.log" | head -n 1)"
-            echo "stage_id=${stage_id}" >> "$GITHUB_OUTPUT"
-          else
-            npm publish "$RUNNER_TEMP/tarball/$TARBALL" --access public "${tag_args[@]}"
-          fi
+          # shell: bash runs with -o pipefail, so a failing npm fails the step despite the tee.
+          npm stage publish "$RUNNER_TEMP/tarball/$TARBALL" --access public --loglevel verbose "${tag_args[@]}" 2>&1 | tee "$RUNNER_TEMP/npm.log"
+          # npm prints "+ <name>@<version> (staged with id <uuid>)".
+          stage_id="$(sed -n 's/.*(staged with id \([0-9A-Fa-f-]\{36\}\)).*/\1/p' "$RUNNER_TEMP/npm.log" | head -n 1)"
+          echo "stage_id=${stage_id}" >> "$GITHUB_OUTPUT"
       # Runs after the stage; it decides nothing and writes only the annotation and the summary.
       # The notice comes first: it is what can be read back through the REST API
       # (check-runs/<job id>/annotations; RELEASING.md, "Reading a run"). "%2C" is an escaped comma
       # (workflow command properties are comma-separated), so the title reads "staged, not public".
       - name: Summary
+        shell: bash
         env:
           STAGE_ID: ${{ steps.npm.outputs.stage_id }}
-          REPO: ${{ github.repository }}
         run: |
-          if [ "$PUBLISH_MODE" = publish ]; then
-            echo "Published ${NAME}@${VERSION} (dist-tag \`${DIST_TAG}\`, provenance ${NPM_CONFIG_PROVENANCE}); the read-back job checks it." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          echo "::notice title=staged%2C not public::${NAME}@${VERSION} is staged, not public; approve with 2FA after checking (RELEASING.md). stage_id=${STAGE_ID:-none} shasum=${SHASUM} commit=${COMMIT} dist-tag=${DIST_TAG}"
-          if [ -z "$STAGE_ID" ]; then echo "::warning title=stage id not found::npm did not print a stage id; use npm stage list ${NAME}"; fi
-          sid="${STAGE_ID:-<stage-id>}"
-          prov_args=""
-          if [ "$NPM_CONFIG_PROVENANCE" = true ]; then
-            prov_args=" --repo ${REPO} --commit ${COMMIT} --ref ${GITHUB_REF} --workflow .github/workflows/release.yml"
-          fi
+          echo "::notice title=staged%2C not public::${NAME}@${VERSION} is staged, not public; approve with 2FA after checking (RELEASING.md). version=${VERSION} stage_id=${STAGE_ID:-none} shasum=${SHASUM} content=${CONTENT} commit=${COMMIT} tag=${TAG} dist-tag=${DIST_TAG}"
+          if [ -z "$STAGE_ID" ]; then echo "::warning title=stage id not found::npm did not print a stage id; the npm account owner lists the stages (RELEASING.md)"; fi
+          stem="${TARBALL%-"$VERSION".tgz}"
           {
             echo "## ${NAME}@${VERSION} is staged, not public"
             echo
@@ -326,59 +352,24 @@ jobs:
             echo
             echo "| | |"
             echo "|---|---|"
-            echo "| stage id | \`${sid}\` |"
+            echo "| stage id | \`${STAGE_ID:-none (npm printed none)}\` |"
             echo "| dist-tag | \`${DIST_TAG}\` |"
-            echo "| commit | \`${COMMIT}\` |"
-            echo "| shasum (must match) | \`${SHASUM}\` |"
+            echo "| merge commit, tag | \`${COMMIT}\`, \`${TAG}\` |"
+            echo "| shasum (the approval block checks it) | \`${SHASUM}\` |"
+            echo "| content sha256 (inspected; the approval block checks it) | \`${CONTENT}\` |"
             echo "| integrity | \`${INTEGRITY}\` |"
-            echo "| provenance requested | ${NPM_CONFIG_PROVENANCE} |"
             echo
-            echo "npm account owner, with npm 11.15.0 or later (\`npm --version\`; otherwise prefix each command with \`npx --yes npm@11.21.3\`):"
+            echo "The approval block of RELEASING.md with its first four lines filled in from this run. The maintainer"
+            echo "compares these values with the inspected values before sending it; paste it whole:"
             echo
-            echo "\`\`\`sh"
-            echo "npm stage list ${NAME}              # one entry: ${VERSION}, id ${sid}, shasum ${SHASUM}"
-            echo "npm stage download ${sid}"
-            echo "shasum ./*-${VERSION}-${sid}.tgz    # must print ${SHASUM}; otherwise: npm stage reject ${sid}"
-            echo "npm stage approve ${sid}           # 2FA; or npmjs.com > Staged Packages > Approve"
-            echo "\`\`\`"
-            echo
-            echo "Then (anyone, read-only):"
-            echo
-            echo "\`\`\`sh"
-            echo "node scripts/release/verify-published.mjs ${NAME} ${VERSION} ${INTEGRITY} ${NPM_CONFIG_PROVENANCE}${prov_args}"
-            echo "\`\`\`"
+            echo '```sh'
+            printf 'version=%s\nstage_id=%s\nrun_shasum=%s\ncontent=%s\n' "$VERSION" "${STAGE_ID:-STAGE_ID}" "$SHASUM" "$CONTENT"
+            # shellcheck disable=SC2016
+            printf 'f="%s-$version-$stage_id.tgz"\n' "$stem"
+            cat <<'BLOCK'
+          case "$(npm --version 2>/dev/null)" in 1[2-9].*|11.1[5-9].*|11.[2-9][0-9].*) npm_s() { npm "$@"; } ;; *) npm_s() { npx --yes npm@11.21.3 "$@"; } ;; esac
+          d="$(mktemp -d "${TMPDIR:-/tmp}/learnts.XXXXXX")" && cd "$d" && npm_s stage view "$stage_id" && npm_s stage download "$stage_id" && shasum "$f" && gzip -dc "$f" | shasum -a 256
+          if gzip -t "$f" && [ "$(shasum "$f" | cut -c1-40)" = "$run_shasum" ] && [ "$(gzip -dc "$f" | shasum -a 256 | cut -c1-64)" = "$content" ]; then npm_s stage approve "$stage_id" --auth-type=web; else echo "STOP: do not approve. Nothing was published. Tell the maintainer."; fi
+          BLOCK
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-  # Direct mode only. Runs the repository's read-back script, so it gets no id-token.
-  read-back:
-    needs: [verify, publish]
-    if: needs.verify.outputs.publish_mode == 'publish'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    env:
-      NAME: ${{ needs.verify.outputs.name }}
-      VERSION: ${{ needs.verify.outputs.version }}
-      INTEGRITY: ${{ needs.verify.outputs.integrity }}
-      COMMIT: ${{ needs.verify.outputs.commit }}
-      PROVENANCE: ${{ needs.verify.outputs.provenance }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            /scripts/release/
-          sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Read the published version back from the registry
-        run: |
-          args=()
-          if [ "$PROVENANCE" = true ]; then
-            args=(--repo "$GITHUB_REPOSITORY" --commit "$COMMIT" --ref "$GITHUB_REF" --workflow .github/workflows/release.yml)
-          fi
-          node scripts/release/verify-published.mjs "$NAME" "$VERSION" "$INTEGRITY" "$PROVENANCE" "${args[@]}"
-          echo "Read back ${NAME}@${VERSION}: integrity matches; provenance ${PROVENANCE}. https://www.npmjs.com/package/${NAME}/v/${VERSION}" >> "$GITHUB_STEP_SUMMARY"
