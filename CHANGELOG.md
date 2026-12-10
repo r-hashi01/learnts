@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
+## [0.1.2] - 2026-12-10
+
+### Fixed
+
+- An options / hyperparameter object that is `null`, a number, a string or an array now throws
+  `ValidationError` in every constructor and function. Before, `null` threw a `TypeError` and a
+  non-object was silently treated as "all defaults".
+
+### Documentation
+
+- README lists the `null` rule under "Behaviour that intentionally differs from scikit-learn".
+
 ## [0.1.1] - 2026-12-10
 
 First release on npm.

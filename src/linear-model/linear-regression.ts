@@ -1,4 +1,4 @@
-import { withDefault } from "../core/errors.js";
+import { withDefault, checkOptionsObject } from "../core/errors.js";
 import { checkSameLength, toDense, toVector } from "../core/matrix.js";
 import type { FitWarning, MatrixLike, VectorLike } from "../core/types.js";
 import { fitLeastSquares } from "../internal/solvers.js";
@@ -18,6 +18,7 @@ export interface LinearRegressionParams {
 export class LinearRegression {
   readonly fitIntercept: boolean;
   constructor(params: LinearRegressionParams = {}) {
+    checkOptionsObject(params, "params");
     this.fitIntercept = checkBoolean(withDefault(params.fitIntercept, true, "fitIntercept"), "fitIntercept");
   }
   /** `X`: (nSamples, nFeatures), finite. `y`: length nSamples, finite. */

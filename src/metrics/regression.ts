@@ -1,4 +1,4 @@
-import { ValidationError, withDefault } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
 import { checkSameLength, toVector } from "../core/matrix.js";
 import type { VectorLike } from "../core/types.js";
 import { pairwiseSum, weightedMean } from "./_numeric.js";
@@ -34,6 +34,7 @@ function zeroWeights(): never {
  * so results match sklearn to a few ulps.
  */
 export function meanSquaredError(yTrue: VectorLike, yPred: VectorLike, options: RegressionMetricOptions = {}): number {
+  checkOptionsObject(options, "options");
   const { yt, yp, w } = checkTargets(yTrue, yPred, options.sampleWeight);
   const sq = new Float64Array(yt.length);
   for (let i = 0; i < yt.length; i++) {
@@ -56,6 +57,7 @@ export interface R2ScoreOptions extends RegressionMetricOptions {
  *   prediction and 0 otherwise; with `forceFinite: false` returns `NaN` or `-Infinity` like sklearn.
  */
 export function r2Score(yTrue: VectorLike, yPred: VectorLike, options: R2ScoreOptions = {}): number {
+  checkOptionsObject(options, "options");
   const forceFinite = withDefault(options.forceFinite, true, "forceFinite");
   if (typeof forceFinite !== "boolean") throw new ValidationError("forceFinite must be a boolean.");
   const { yt, yp, w } = checkTargets(yTrue, yPred, options.sampleWeight);

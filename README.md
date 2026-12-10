@@ -60,6 +60,9 @@ silently wrong or permissive, learnts is stricter:
   `"rank-deficient"` / `"ill-conditioned"` warning in `fitted.warnings`.
 - NaN / Infinity in `sampleWeight`, a zero total weight, duplicate entries in `labels`, and mixed
   string/number labels throw `ValidationError`.
+- `null` never means "use the default". An option set to `null`, or an options / hyperparameter object
+  that is `null` or not an object, throws `ValidationError`; omit the option instead. (Code ported from
+  Python often passes `None`, which in scikit-learn can mean something else, e.g. `penalty=None`.)
 - `zeroDivision` has no `"warn"`; the default `0` gives scikit-learn's `"warn"` value without a warning.
 - `trainTestSplit` sizes: a number in (0, 1) is a fraction, an integer >= 1 is a count (JavaScript has
   no int/float distinction, so `testSize: 1` means one sample).

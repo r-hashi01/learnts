@@ -1,4 +1,4 @@
-import { ValidationError, withDefault } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
 import { toDense } from "../core/matrix.js";
 import type { MatrixLike } from "../core/types.js";
 import { columnSums } from "../metrics/_numeric.js";
@@ -24,6 +24,7 @@ export class StandardScaler {
   readonly withMean: boolean;
   readonly withStd: boolean;
   constructor(params: StandardScalerParams = {}) {
+    checkOptionsObject(params, "params");
     this.withMean = withDefault(params.withMean, true, "withMean");
     this.withStd = withDefault(params.withStd, true, "withStd");
     if (typeof this.withMean !== "boolean") throw new ValidationError("withMean must be a boolean.");

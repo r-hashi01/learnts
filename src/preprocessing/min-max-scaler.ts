@@ -1,4 +1,4 @@
-import { ValidationError, withDefault } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
 import { toDense } from "../core/matrix.js";
 import type { MatrixLike } from "../core/types.js";
 import { TEN_EPS, checkFeatures, rowsOf } from "./_common.js";
@@ -25,6 +25,7 @@ export class MinMaxScaler {
   readonly featureRange: readonly [number, number];
   readonly clip: boolean;
   constructor(params: MinMaxScalerParams = {}) {
+    checkOptionsObject(params, "params");
     const fr = withDefault<readonly [number, number]>(params.featureRange, [0, 1], "featureRange");
     if (!Array.isArray(fr) || fr.length !== 2 || typeof fr[0] !== "number" || typeof fr[1] !== "number" || !Number.isFinite(fr[0]) || !Number.isFinite(fr[1])) {
       throw new ValidationError("featureRange must be a pair of finite numbers [min, max].");

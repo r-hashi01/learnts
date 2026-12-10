@@ -1,4 +1,4 @@
-import { ValidationError, withDefault } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
 import { checkSameLength, toDense, uniqueLabels } from "../core/matrix.js";
 import type { FitWarning, Label, MatrixLike } from "../core/types.js";
 import { fitLogistic } from "../internal/solvers.js";
@@ -34,6 +34,7 @@ export class LogisticRegression {
   readonly maxIter: number;
   readonly tol: number;
   constructor(params: LogisticRegressionParams = {}) {
+    checkOptionsObject(params, "params");
     if ((params.penalty as unknown) === null) {
       throw new ValidationError('penalty must not be null; use "none" for no penalty (sklearn penalty=None), or omit it for "l2".');
     }

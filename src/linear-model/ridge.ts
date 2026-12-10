@@ -1,4 +1,4 @@
-import { ValidationError, withDefault } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
 import { checkSameLength, toDense, toVector } from "../core/matrix.js";
 import type { FitWarning, MatrixLike, VectorLike } from "../core/types.js";
 import { fitRidge } from "../internal/solvers.js";
@@ -17,6 +17,7 @@ export class Ridge {
   readonly alpha: number;
   readonly fitIntercept: boolean;
   constructor(params: RidgeParams = {}) {
+    checkOptionsObject(params, "params");
     const alpha = withDefault(params.alpha, 1, "alpha");
     if (typeof alpha !== "number" || !Number.isFinite(alpha) || alpha < 0) {
       throw new ValidationError(`alpha must be a finite number >= 0; got ${String(alpha)}.`);

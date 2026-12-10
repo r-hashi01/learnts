@@ -1,4 +1,4 @@
-import { ValidationError, withDefault } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
 import { checkSameLength, toDense, toLabels, uniqueLabels } from "../core/matrix.js";
 import type { Label, MatrixLike, VectorLike } from "../core/types.js";
 import { RandomState } from "./_mt19937.js";
@@ -147,6 +147,7 @@ function stratifiedIndices(labels: Label[], nTrain: number, nTest: number, rng: 
  * is seeded from `Math.random()` and is not reproducible.
  */
 export function trainTestSplitIndices(nSamples: number, options: TrainTestSplitOptions = {}): SplitIndices {
+  checkOptionsObject(options, "options");
   if (typeof nSamples !== "number" || !Number.isInteger(nSamples) || nSamples < 0) {
     throw new ValidationError(`nSamples must be a non-negative integer; got ${String(nSamples)}.`);
   }
@@ -188,6 +189,7 @@ export interface XYSplit<Y> {
 export function trainTestSplit<L extends Label>(X: MatrixLike, y: ReadonlyArray<L>, options?: TrainTestSplitOptions): XYSplit<L>;
 export function trainTestSplit(X: MatrixLike, y: VectorLike, options?: TrainTestSplitOptions): XYSplit<number>;
 export function trainTestSplit(X: MatrixLike, y: ReadonlyArray<Label> | VectorLike, options: TrainTestSplitOptions = {}): XYSplit<Label> {
+  checkOptionsObject(options, "options");
   const M = toDense(X, "X", { allowNaN: true, minRows: 0 });
   const yy = toLabels<Label>(y, "y");
   checkSameLength({ length: M.rows }, yy, "X", "y");

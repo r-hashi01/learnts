@@ -1,4 +1,4 @@
-import { ValidationError, withDefault } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
 import { checkSameLength, toVector, uniqueLabels } from "../core/matrix.js";
 import type { Label, VectorLike } from "../core/types.js";
 import { checkLabelsOption, checkSameLabelKind, toClassLabels } from "./_labels.js";
@@ -46,6 +46,7 @@ export interface AccuracyOptions {
  * and 0 with `normalize: false`.
  */
 export function accuracyScore<L extends Label>(yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options: AccuracyOptions = {}): number {
+  checkOptionsObject(options, "options");
   const normalize = withDefault(options.normalize, true, "normalize");
   if (typeof normalize !== "boolean") throw new ValidationError("normalize must be a boolean.");
   const { yt, yp, w } = checkTargets(yTrue, yPred, options.sampleWeight);
@@ -120,7 +121,7 @@ function prf<L extends Label>(
   yPred: LabelsLike<L>,
   options: (PrfOptions<L> & { readonly average?: Average | null }) | undefined,
 ): number | number[] {
-  if ((options as unknown) === null) throw new ValidationError("options must not be null; omit it to use the defaults.");
+  checkOptionsObject(options, "options");
   const opts = options === undefined ? {} : options;
   const average = opts.average === undefined ? "binary" : opts.average;
   if (!AVERAGES.includes(average)) {
@@ -230,6 +231,7 @@ function nanToNum(v: number): number {
 
 /** Rows are true labels, columns are predicted labels, both in `labels` order (sklearn `confusion_matrix`). */
 export function confusionMatrix<L extends Label>(yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options: ConfusionMatrixOptions<L> = {}): number[][] {
+  checkOptionsObject(options, "options");
   const normalize = options.normalize;
   if (normalize !== undefined && normalize !== "true" && normalize !== "pred" && normalize !== "all") {
     throw new ValidationError(`normalize must be "true", "pred", "all" or undefined; got ${JSON.stringify(normalize)}.`);

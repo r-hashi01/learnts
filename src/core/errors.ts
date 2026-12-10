@@ -27,3 +27,16 @@ export function withDefault<T>(value: T | undefined, fallback: NoInfer<T>, name:
   if (value === null) throw new ValidationError(`${name} must not be null; omit it to use the default.`);
   return value;
 }
+
+/**
+ * Check an options / hyperparameter object at a public entry point. Parameter defaults (`= {}`)
+ * only cover `undefined`; `null` or a non-object would otherwise surface as a TypeError deep
+ * inside (or be silently ignored). Both are rejected with a ValidationError.
+ */
+export function checkOptionsObject(value: unknown, name: string): void {
+  if (value === undefined) return;
+  if (value === null) throw new ValidationError(`${name} must not be null; omit it to use the defaults.`);
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new ValidationError(`${name} must be an object, got ${Array.isArray(value) ? "an array" : typeof value}.`);
+  }
+}
