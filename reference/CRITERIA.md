@@ -1,0 +1,169 @@
+# learnts v0.1 の合格の基準（検査役）
+
+案件: `/Users/ryusei/Documents/others/smeister/cases/001-sklearn-ts.md`。この文書は検査役（numerical-software-inspection）が決めた基準です。案件の記録の誤差はたたき台で、ここが最終の基準です。依頼主との合意は棟梁が取り次ぎます（10 節）。
+
+コードでの定義は `test/conformance/_support/criteria.ts`（定数）、`linear-checks.ts`、`logistic-checks.ts`、`stability-checks.ts` にあります。この文書とコードが食い違ったら、検査役がどちらかを直します。
+
+記号: ε = 2^-52（float64 の machine epsilon）、n = 行の数、d = 列の数。
+
+## 1. 共通
+
+- 正解は、バージョンを固定した scikit-learn 1.6.1（numpy 2.0.2、scipy 1.13.1、CPython 3.9.9、`reference/requirements.txt`）で作った入出力の組です（`reference/fixtures/*.json`、生成は `reference/generate.py`）。次の 2 つは sklearn の出力の代わりに、より正確な値を正解にします
+  - 有理数（Python の `fractions`）で厳密に解いた値。線形回帰・Ridge の不安定な入力と、スケーラーの不安定な入力で使います。適合の入力では sklearn と厳密解の差は 1e-14 以下でした（`harness.test.ts` で確かめています）
+  - LogisticRegression の目的関数の最適点（4 節）
+- 浮動小数は JSON にそのまま書いてあり（Python の `repr`、往復で同じ値）、NaN と ±Infinity は `{"$nonfinite": ...}` で書いてあります
+- 比べ方は要素ごとの `|actual − expected| ≤ tol` です。tol は「その量を計算する式の条件数」に比例させます。相対誤差だけで比べると 0 に近い出力で破綻し、絶対誤差だけで比べると桁の大きいデータで意味を失うためです。期待値が NaN や ±Infinity のときは、同じ値でなければ不合格です
+- 入力の形: `number[][]`、`Float64Array[]`、`DenseMatrix`（と、ベクトルの `number[]`、`Float64Array`、数値ラベルの `Int32Array`）のどれを渡しても、結果はビット単位で同じでなければなりません。入力を書き換えてはいけません。出力は素の `Array` です
+- fixture の改ざんの検出: `reference/fixtures/MANIFEST.json` の sha256 と一致すること（`harness.test.ts`）
+
+## 2. 前処理（StandardScaler、MinMaxScaler）
+
+c = max(1e-12, 10·n·ε)（n ≤ 450 では 1e-12）。M_j = 列 j の最大絶対値。
+
+| 量 | 許す誤差 |
+|---|---|
+| StandardScaler `mean` | c·M_j |
+| `variance` | c·(var_j + \|mean_j\|·std_j) + (c·M_j)² |
+| `scale` | c·(scale_j + \|mean_j\|) |
+| `transform` の各要素 z_ij | c·((\|x_ij\| + \|mean_j\|)/scale_j + \|z_ij\|·(1 + \|mean_j\|/scale_j)) |
+| `inverseTransform` | c·(2\|z_ij\|·scale_j + \|mean_j\|·(1 + \|z_ij\|)) |
+| MinMaxScaler `dataMin`、`dataMax` | 0（そのままの値） |
+| `dataRange`、`scale` | c·\|期待値\| |
+| `min` | c·(\|min_j\| + \|dataMin_j·scale_j\|) |
+| `transform` | c·(\|x_ij\|·scale_j + \|min_j\| + \|z_ij\|) |
+| `inverseTransform` | c·((\|z_ij\| + \|min_j\|)/scale_j + \|x_ij\|) |
+| `nSamplesSeen`、`nFeaturesIn` | 一致 |
+
+`withMean`/`withStd` が false のとき sklearn が `None` を返す属性は `null` であること。定数の列は sklearn と同じく scale = 1。
+
+## 3. LinearRegression、Ridge
+
+係数はノルムで比べます。
+
+- tol_F = max(1e-9, 1e3·κ·ε)
+- κ: LinearRegression（と Ridge で alpha = 0）は、中心化した計画行列（fitIntercept のとき）の特異値のうち sklearn の打ち切り max(n, d)·ε·σ₁ を超えるものについての σ₁/σ_r。Ridge（alpha > 0）は sqrt((σ₁² + α)/(σ_min² + α))（零空間があれば σ_min = 0）。fixture の `diag.kappa` にあります
+- 係数: ‖coef − ref‖₂ ≤ tol_F·‖ref‖₂
+- 切片: \|b − b_ref\| ≤ tol_F·(\|b_ref\| + Σ_j\|x̄_j·β_j\|) + ‖x̄‖₂·tol_F·‖β‖₂
+- `predict`: 行 i ごとに tol_F·(\|b\| + Σ_j\|x_ij·β_j\| + ‖x_i − x̄‖₂·‖β‖₂)
+- `score`（R²）: 100·tol_F·max(1, \|R²\|)
+- LinearRegression の `rank` は一致、`singularValues` は max(1e-10, tol_F)·σ₁
+- 適合の入力（κ ≤ 22）では警告を返さないこと（`warnings` が空）
+
+たたき台の「相対 1e-6 程度」との違い: 適合の入力（κ ≤ 22）では tol_F = 1e-9 で、たたき台より厳しくしました。sklearn と厳密解の差は 1e-14 以下なので、後退安定な解き方（QR、SVD、Cholesky のどれでも、κ が小さいので）は余裕をもって通ります。悪条件の入力では κ に比例して緩めます。1e3·κ·ε は列ごとに後退安定な解き方（Householder QR、SVD）が届く精度に 1000 倍の余裕を見たもので、正規方程式（誤差 ~κ²·ε）は κ ≳ 1e5 で届きません。届かない解き方は、警告を出せば 5 節の「warned」で受け入れます。
+
+## 4. LogisticRegression（未決事項 1 のうち誤差）
+
+### 何と比べるか
+
+係数ではなく出力（`predictProba`、`predict`、`decisionFunction`）を、sklearn 1.6.1 の目的関数の**最適点**と比べます。
+
+- 目的関数（sklearn 1.6.1、solver lbfgs、`_logistic.py` と `_linear_loss.py` で確認）: f(W, b) = (1/n)·Σ_i loss_i + ‖W‖_F²/(2·C·n)。切片は罰則なし、penalty "none" は C = ∞。2 クラスは 1 本のシグモイド（classes[1] の対数オッズ）、3 クラス以上は多項（softmax、K 本すべてを持つ対称な形）
+- 最適点は Newton 法で ‖∇f‖∞ < 1e-12（実測 1e-16 前後）まで解いた点で、sklearn を tol=1e-12 で走らせた結果と、残っている勾配で説明できる範囲で一致することを生成時に確かめています。多項の場合、sklearn の解は Σ_k b_k = 0（penalty none では Σ_k w_k = 0 も）の形になっています
+- sklearn の既定（tol = 1e-4）で得られる解は、最適点から確率で最大 6.7e-4 ずれていました（iris）。sklearn の答えをそのまま正解にすると、より正確なソルバーが不利になるため、最適点を正解にします
+
+### 基準
+
+既定のパラメータ（default モード）と、`tol: 1e-10, maxIter: 10000`（tight モード）の 2 回 fit します。
+
+| | default モード | tight モード |
+|---|---|---|
+| L1 収束 | `converged === true`、`convergence` 警告なし、0 ≤ nIter ≤ maxIter | 同じ |
+| L2 確率 | 学習と検証の全行で max\|predictProba − 最適点\| ≤ **5e-3** | ≤ **1e-6** |
+| L3 ラベル | 最適点の上位 2 クラスの確率差が 1e-2 を超える行では最適点と同じ | 差が 2e-6 を超える行で同じ |
+| L4 停止条件 | 返した係数で ‖∇f‖∞ ≤ tol（1e-4）。sklearn の lbfgs の停止条件（gtol）と同じ意味。ただし確率が最適点から 1e-9 以内なら免除 | ‖∇f‖∞ ≤ 1e-10（同じ免除） |
+| decisionFunction | — | 多項は行ごとに中心化して、\|Δ\| ≤ 1e-5·max(1, \|z\|) |
+
+L5（内部の整合）: 行の和が 1（1e-12·K 以内）、各要素が [0, 1]、`predictLogProba` が `decisionFunction` から安定に計算した log-softmax と相対 1e-9 で一致、`predictProba` が softmax(decisionFunction) と 1e-11 で一致、`predict` が確率の argmax、`score` が predict の正解率。`classes` は sklearn と同じ順。`coef` の形は 2 クラスで (1, d)、K クラスで (K, d)。
+
+### 数字の根拠
+
+- 5e-3 は sklearn 自身の既定の解の実測のずれ（最大 6.7e-4）の 7 倍以上です。sklearn の実測では、ずれは停止時の勾配の 3〜12 倍でした。ちょうど tol = 1e-4 で止まるソルバーでも ~1.2e-3 で、5e-3 には 4 倍の余裕があります。`harness.test.ts` で、sklearn の既定の解が L2〜L4 を満たし、ずれの 5 倍が 5e-3 以下であることを確かめています
+- 1e-6（tight）は、勾配 1e-10 からの一次の見積もり（実測の比で ~1e-9）に 1000 倍の余裕を見たものです。目的関数を取り違えたソルバー（罰則の尺度が n 倍違う、切片に罰則をかける、多項で 1 クラスを 0 に固定する、など）はここで落ちます
+- L4 は、`tol` が sklearn と同じ意味（平均で割った目的関数の勾配の最大絶対値）を持つことを求めます。作る側のソルバーが別の停止条件を使うなら、返す前にこの条件を満たすまで反復を続けるか、tol の意味の違いを棟梁と依頼主に諮ってください（10 節）
+
+## 5. 不安定な入力（「黙って誤った値を返さない」の中身）
+
+不安定な入力ごとに、受け入れる結果を次の 4 種類から決めてあります（`stability.json` の `accept`）。
+
+| 結果 | 中身 |
+|---|---|
+| defined | 定義どおりの答え（厳密解、最小ノルム解、最適点、または sklearn の定めた規則による値）を返す。許す誤差は 2〜4 節の式（κ は悪条件の度合いに応じて大きくなる）。警告は付いても付かなくてもよい |
+| warned | 決めたコードの `FitWarning` を返し、そのうえで弱い条件を満たす。最小二乗では、係数と切片が有限で、（罰則つき）残差ノルムが定義どおりの答えの 1.1 倍以内。LogisticRegression では確率が有限で行の和が 1、`converged` が正直 |
+| numerical-error | `NumericalError` を投げる |
+| validation-error | `ValidationError` を投げる |
+
+すべての場合に共通の禁止: 受け入れていない種類の例外（素の `Error`、`RangeError` など）を投げること。定義どおりの答えが有限なのに NaN や ±Infinity を返すこと。defined の誤差に収まらない値を、警告なしに返すこと。
+
+| case | 入力 | 受け入れる結果 | sklearn 1.6.1 の振る舞い |
+|---|---|---|---|
+| linreg-wide-no-intercept | 5×10、切片なし | defined（厳密な最小ノルム解、rank 5） | 合格 |
+| linreg-wide-intercept | 6×10 | defined（最小ノルム解、rank 5） | 合格 |
+| linreg-duplicate-column | 同じ列が 2 本 | defined（重みを等分する最小ノルム解、rank 2） | 合格 |
+| linreg-constant-column | 定数の列 | defined（その列の係数 0、rank 2） | 合格 |
+| linreg-near-collinear-1e-6 | 列の差が 1e-6（κ ≈ 1.7e6） | defined（tol 3.8e-7）/ warned（ill-conditioned、rank-deficient） | 合格（誤差 8.6e-11） |
+| linreg-near-collinear-1e-10 | 列の差が 1e-10（κ ≈ 1.9e10） | defined（tol 4.2e-3）/ warned | 合格（1.9e-6） |
+| linreg-large-offset | 列に 1e8 などのオフセット | defined のみ（中心化すれば良条件） | 合格 |
+| linreg-huge-scale / tiny-scale | 値が 1e±160（二乗があふれる、消える） | defined / numerical-error | 合格 |
+| linreg-single-sample | 1 行 | defined（coef 0、切片 = y、rank 0） | 合格 |
+| ridge-wide、ridge-duplicate-column、ridge-large-offset | | defined のみ | 合格 |
+| ridge-alpha0-singular | alpha 0 で同じ列 2 本 | defined（最小ノルム解）/ warned / numerical-error | **不合格**（係数が 5e13 倍ずれる） |
+| ridge-tiny-alpha-near-collinear | alpha 1e-12、列の差 1e-9 | defined（tol 2.2e-6）/ warned | **不合格**（Cholesky で 2.4e-2 ずれる） |
+| ridge-huge-scale | 値が 1e160 | defined / numerical-error | ValueError を投げる |
+| logreg-separable-penalty-none | 完全に分離できて罰則なし（最適点がない） | warned（コードは問わない、学習の正解率 1）/ numerical-error | **不合格**（警告なしで収束と報告） |
+| logreg-separable-l2、duplicate-column-l2、wide-multinomial-l2、constant-feature、tiny-C（1e-8）、huge-C（1e8） | 罰則つきなので最適点は一つ | defined のみ（4 節の default モード） | 合格 |
+| logreg-iris-unscaled-default-maxiter | 標準化しない iris、maxIter 100 | defined / warned（convergence） | warned に当たる |
+| logreg-extreme-logits-binary / multinomial | 予測点のロジットが 1e3〜1e4 | defined（加えて predictLogProba が正確。真値が −744 未満なら −Infinity も可。NaN は不可） | — |
+| standard-large-offset | 1e9 と −1e12 のオフセット | defined のみ。許す誤差は c·κ_j（κ_j = 1 + \|mean_j\|/scale_j）。一回走査の E[x²] − E[x]² は落ち、二回走査や Welford は通る | 合格 |
+| standard-near-constant | ulp 程度の違い | defined（sklearn と同じく scale 1） | 合格 |
+| standard-single-sample | 1 行 | defined（var 0、scale 1、transform 0） | 合格 |
+| standard-huge-values | ±1e170（分散は Infinity にあふれる） | defined（mean、scale、transform は正しい有限値、variance は Infinity）/ numerical-error | **不合格**（scale = Infinity、列が 0） |
+| standard-tiny-values | 1e-170（分散が 0 に消える） | defined / sklearn と同じ値 / numerical-error | sklearn 自身 |
+| standard-nan-as-missing、minmax-nan-as-missing | NaN を含む | defined（sklearn と同じく NaN を欠損として無視し、transform で NaN を残す）/ validation-error | — |
+| minmax-huge-range | ±1e308（範囲が Infinity にあふれる） | defined（transform は正しい [0, 1] の値）/ numerical-error | **不合格**（列が 0） |
+| minmax-ulp-range | 範囲が 10ε 未満 | defined（sklearn と同じく scale = 幅） | 合格 |
+| minmax-large-offset | 1e9 のオフセット | defined（許す誤差に sklearn の x·scale + min の丸め 64ε·条件数を含める） | 合格 |
+| r2-single-sample | 1 標本 | defined（NaN）/ validation-error | NaN |
+
+太字の 5 件では、sklearn 自身が黙って誤った値を返します（または例外を投げます）。learnts には sklearn より良い振る舞いを求めます。`harness.test.ts` で、sklearn の値がこれらの基準で落ちることを確かめています。
+
+## 6. 不正な入力（ValidationError）
+
+`errors.json` の 59 件では `ValidationError`（`LearntsError` の子）を投げることを求めます。NaN と Infinity（スケーラーは Infinity だけ）、空、列が 0、行の長さがそろわない、X と y の長さが違う、predict で列の数が違う、alpha < 0 や NaN、C ≤ 0、tol < 0、ラベルが 1 種類、ラベルの型が混ざる、featureRange の上下が逆、指標の長さ違いや空、binary で多クラス、posLabel がない、confusionMatrix の labels が y にない、train_test_split の大きさの不正、stratify の不正。sklearn はすべてで例外を投げます。例外はラベルの型が混ざる場合で、sklearn は 0.0 を返しますが、DESIGN.md の「ラベルを混ぜない」に従います。
+
+## 7. 型と配布の要件
+
+| 要件 | 確かめ方 |
+|---|---|
+| fit 前に predict などを呼ぶと型エラー | `test/conformance/api-types.test.ts` の `@ts-expect-error`（`npx tsc -p tsconfig.json --noEmit` で検査）。全推定器の predict、score、predictProba、predictLogProba、decisionFunction、transform、inverseTransform、coef、intercept、mean、classes |
+| fit 済みは別の型で読み取り専用 | 同じファイル（代入、push、fitted 型の fit、Fitted* を値として使う、がすべて型エラー）。実行時は Fitted* を値として export しないこと、fit 前のインスタンスが predict などを持たないこと |
+| `number[][]`、readonly の行、`Float64Array[]`、`DenseMatrix`、`Float64Array` と `Int32Array` の y をそのまま渡せる | 型は api-types、実行時は各適合テストの「all input forms give identical results」 |
+| ラベルの型が fit から predict へ流れる | api-types（`"spam" \| "ham"`、Float64Array → number） |
+| Node で ESM として動く | `package.test.ts`: src から一時ディレクトリにビルドし（リポジトリの dist は使わない）、`node_modules/learnts` として置いて、`learnts` と 4 つのサブパスを `import` し、エンドツーエンドで計算する。`require` は失敗する |
+| ブラウザで動く | 同: esbuild で `platform: "browser"` で束ね（Node の組み込みは解決できない）、Node のグローバルも DOM もない素の realm（`vm.runInNewContext`）で読み込んで計算する。ビルド後の JS と d.ts に Node の組み込み、`require`、`process`、`Buffer`、DOM の参照がないこと |
+| 使う部分だけ取り込める | 同: ルートから `accuracyScore` だけを import して束ねた結果に、推定器のコードが入らないこと。package.json が `type: module`、`sideEffects: false`、依存なし、exports の先が存在する |
+| 利用者の型検査 | 同: 利用者のプロジェクトを `NodeNext` と `Bundler` の 2 通り、strict、exactOptionalPropertyTypes、`lib: ES2022 + DOM`、`types: []`（@types/node なし）、`skipLibCheck: false` で型検査する |
+
+棟梁の `test-d/api.test-d.ts`（`npm run test:types`）も合わせて通ることを求めます。
+
+## 8. train_test_split（未決事項 2 に依存）
+
+常に求めること: 大きさが sklearn と一致（test は ceil、train は floor、整数は個数）、train と test が重ならず範囲内、同じ randomState で同じ分割、違う seed で違う分割、shuffle: false は sklearn と同じ添字、stratify は各クラスの数が比例の floor と ceil の間、`trainTestSplit` が `trainTestSplitIndices` の行を選ぶこと。
+
+sklearn と同じ添字（numpy の RandomState）まで求めるかどうかは `reference/decisions.json` の `trainTestSplitReproducesSklearnIndices` で切り替えます。null（未決）の間は「open question 2 is decided」のテストが落ちます。値を決めるのは棟梁と依頼主で、検査役はそれを記録するだけです。
+
+## 9. 合格の定義
+
+次のすべてを満たすことです。
+
+1. `npx tsc -p tsconfig.json --noEmit` が通る（api-types の型の要件を含む）
+2. `npm run test:types` が通る
+3. `npx vitest run test/conformance test/stability` がすべて通る（スキップは 8 節の決定によるものだけ）
+4. 検査のファイル（fixture、生成スクリプト、テスト）が、検査役が置いたときから変わっていない（`README.md` の手順 1）
+
+## 10. 依頼主との合意が要る点（棟梁へ）
+
+1. LogisticRegression の誤差: default モードで確率 5e-3、tight（tol 1e-10）で 1e-6、比べる相手は sklearn の目的関数の最適点。`tol` は sklearn の lbfgs と同じ意味（‖∇f‖∞ ≤ tol）を持つ、とすること
+2. 線形回帰の誤差を、たたき台の 1e-6 から「max(1e-9, 1e3·κ·ε)」に変えたこと（良条件ではより厳しい）
+3. 5 節の太字の 5 件で、sklearn より良い振る舞いを求めること
+4. スケーラーの NaN は、sklearn と同じく欠損として扱っても、ValidationError でもよいこと
+5. 未決事項 2（train_test_split の添字を sklearn と同じにするか）の決定を `reference/decisions.json` に入れること

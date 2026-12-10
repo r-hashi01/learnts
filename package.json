@@ -1,0 +1,54 @@
+{
+  "name": "learnts",
+  "version": "0.1.0",
+  "description": "A typed, dependency-free TypeScript take on parts of scikit-learn: preprocessing, linear models, metrics.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./preprocessing": {
+      "types": "./dist/preprocessing/index.d.ts",
+      "import": "./dist/preprocessing/index.js"
+    },
+    "./model-selection": {
+      "types": "./dist/model-selection/index.d.ts",
+      "import": "./dist/model-selection/index.js"
+    },
+    "./linear-model": {
+      "types": "./dist/linear-model/index.d.ts",
+      "import": "./dist/linear-model/index.js"
+    },
+    "./metrics": {
+      "types": "./dist/metrics/index.d.ts",
+      "import": "./dist/metrics/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:types": "tsc -p test-d/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run test:types && npm test && npm run build && npm run check:dist",
+    "check:dist": "node scripts/check-dist.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

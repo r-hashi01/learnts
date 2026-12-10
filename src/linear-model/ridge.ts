@@ -1,0 +1,60 @@
+import { ValidationError, withDefault } from "../core/errors.js";
+import { checkSameLength, toDense, toVector } from "../core/matrix.js";
+import type { FitWarning, MatrixLike, VectorLike } from "../core/types.js";
+import { fitRidge } from "../internal/solvers.js";
+import { r2Score } from "../metrics/regression.js";
+import { checkBoolean, checkPredictX, freezeWarnings, linearScores } from "./_common.js";
+
+export interface RidgeParams {
+  /** L2 penalty strength, finite and >= 0. Default 1. */
+  readonly alpha?: number;
+  /** Fit an (unpenalized) intercept. Default true. */
+  readonly fitIntercept?: boolean;
+}
+
+/** Linear least squares with an L2 penalty `alpha * ||coef||^2` (sklearn `Ridge`; the intercept is not penalized). */
+export class Ridge {
+  readonly alpha: number;
+  readonly fitIntercept: boolean;
+  constructor(params: RidgeParams = {}) {
+    const alpha = withDefault(params.alpha, 1, "alpha");
+    if (typeof alpha !== "number" || !Number.isFinite(alpha) || alpha < 0) {
+      throw new ValidationError(`alpha must be a finite number >= 0; got ${String(alpha)}.`);
+    }
+    this.alpha = alpha;
+    this.fitIntercept = checkBoolean(withDefault(params.fitIntercept, true, "fitIntercept"), "fitIntercept");
+  }
+  /** `X`: (nSamples, nFeatures), finite. `y`: length nSamples, finite. */
+  fit(X: MatrixLike, y: VectorLike): FittedRidge {
+    const M = toDense(X, "X");
+    const yv = toVector(y, "y");
+    checkSameLength({ length: M.rows }, yv, "X", "y");
+    const r = fitRidge(M, yv, { alpha: this.alpha, fitIntercept: this.fitIntercept });
+    return new FittedRidge(this.alpha, this.fitIntercept, Object.freeze(Array.from(r.coef)), r.intercept, M.cols, freezeWarnings(r.warnings));
+  }
+}
+
+/** A fitted Ridge. Immutable. Constructed only by {@link Ridge.fit}. */
+export class FittedRidge {
+  /** @internal */
+  constructor(
+    readonly alpha: number,
+    readonly fitIntercept: boolean,
+    /** sklearn `coef_` (length nFeatures). */
+    readonly coef: readonly number[],
+    /** sklearn `intercept_` (0 when fitIntercept is false). */
+    readonly intercept: number,
+    readonly nFeaturesIn: number,
+    readonly warnings: readonly FitWarning[],
+  ) {
+    Object.freeze(this);
+  }
+  /** X @ coef + intercept. Throws ValidationError when X does not have nFeaturesIn columns. */
+  predict(X: MatrixLike): number[] {
+    return Array.from(linearScores(checkPredictX(X, this.nFeaturesIn, "Ridge"), this.coef, this.intercept));
+  }
+  /** R^2 on (X, y) (sklearn `score`). */
+  score(X: MatrixLike, y: VectorLike): number {
+    return r2Score(y, this.predict(X));
+  }
+}

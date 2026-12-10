@@ -1,0 +1,29 @@
+{
+  "generator": "reference/generate.py",
+  "python": "3.9.9",
+  "platform": "Darwin arm64",
+  "versions": {
+    "sklearn": "1.6.1",
+    "numpy": "2.0.2",
+    "scipy": "1.13.1"
+  },
+  "blas": [
+    {
+      "internal_api": "openblas",
+      "version": "0.3.27"
+    },
+    {
+      "internal_api": "openmp",
+      "version": null
+    }
+  ],
+  "files": {
+    "preprocessing.json": "75ebee190f0e68ebb5dbe0157eb4a07f0f04c0bc8ca6a5e0fd275ff2447e483c",
+    "linear.json": "e1c6eb65cd8e8ea1b9e646c6037cd94d9920a411cbabc25e071cdc130456a392",
+    "logistic.json": "da169542444d6945591a583a81689f2057f6e2da873b923de68eb4a422d5d30f",
+    "metrics.json": "424c526f00231576dc2ac81fa1c763816a6caf789a53aded84a76f372fb6146e",
+    "split.json": "29503071e51e119d710409c05e24316fb6e3ce4c330c34f70dd78a86b97207b3",
+    "errors.json": "c02e65f1f215872c4868ff9e1eec2b7db7fa411b07f40c18699ea65ec210f897",
+    "stability.json": "422f7188f39de64112fc1737560ad830dcb3531d905a0c776f0d022bc94db27a"
+  }
+}

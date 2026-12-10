@@ -1,0 +1,8 @@
+# Pinned reference environment for learnts conformance fixtures (inspection-owned).
+# Interpreter: CPython 3.9.9 (darwin arm64). scikit-learn 1.6.x is the last line supporting Python 3.9
+# and matches DESIGN.md ("Defaults follow sklearn 1.6").
+scikit-learn==1.6.1
+numpy==2.0.2
+scipy==1.13.1
+joblib==1.4.2
+threadpoolctl==3.5.0
