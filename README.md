@@ -211,7 +211,7 @@ of features `p`. Measured on an Apple Silicon Mac, Node 22.23, median of 5 runs 
 | `LogisticRegression` fit, 3 classes (slowest of 10 random datasets) | 50,000 x 20 | 0.16 s (median 0.14 s) |
 | `LogisticRegression` fit, 5 classes | 100,000 x 50 | 1.3 s |
 | `StandardScaler` fit / transform | 100,000 x 20 | 24 ms / 72 ms |
-| `LogisticRegression` fit, 10 classes (digits, standardized) | 1,797 x 64 | 0.65 s |
+| `LogisticRegression` fit, 10 classes (digits, standardized) | 1,797 x 64 | 0.36 s |
 | `predict` of one row (`LinearRegression`) | 1 x 20 | 0.5 µs |
 
 In a browser, a fit that takes more than about 100 ms freezes the page; run it in a Web Worker and
