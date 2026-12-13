@@ -1,6 +1,6 @@
 # learnts v0.1 の合格の基準（検査役）
 
-案件: `/Users/ryusei/Documents/others/smeister/cases/001-sklearn-ts.md`。この文書は検査役（numerical-software-inspection）が決めた基準です。案件の記録の誤差はたたき台で、ここが最終の基準です。依頼主との合意は棟梁が取り次ぎます（10 節）。
+この文書は検査役（the inspector）が決めた基準です。依頼の段階の誤差はたたき台で、ここが最終の基準です。依頼主（the client）との合意はメンテナ（the maintainer）が取り次ぎます（10 節）。
 
 コードでの定義は `test/conformance/_support/criteria.ts`（定数）、`linear-checks.ts`、`logistic-checks.ts`、`stability-checks.ts` にあります。この文書とコードが食い違ったら、検査役がどちらかを直します。
 
@@ -79,7 +79,7 @@ L5（内部の整合）: 行の和が 1（1e-12·K 以内）、各要素が [0, 
 
 - 5e-3 は sklearn 自身の既定の解の実測のずれ（最大 6.7e-4）の 7 倍以上です。sklearn の実測では、ずれは停止時の勾配の 3〜12 倍でした。ちょうど tol = 1e-4 で止まるソルバーでも ~1.2e-3 で、5e-3 には 4 倍の余裕があります。`harness.test.ts` で、sklearn の既定の解が L2〜L4 を満たし、ずれの 5 倍が 5e-3 以下であることを確かめています
 - 1e-6（tight）は、勾配 1e-10 からの一次の見積もり（実測の比で ~1e-9）に 1000 倍の余裕を見たものです。目的関数を取り違えたソルバー（罰則の尺度が n 倍違う、切片に罰則をかける、多項で 1 クラスを 0 に固定する、など）はここで落ちます
-- L4 は、`tol` が sklearn と同じ意味（平均で割った目的関数の勾配の最大絶対値）を持つことを求めます。作る側のソルバーが別の停止条件を使うなら、返す前にこの条件を満たすまで反復を続けるか、tol の意味の違いを棟梁と依頼主に諮ってください（10 節）
+- L4 は、`tol` が sklearn と同じ意味（平均で割った目的関数の勾配の最大絶対値）を持つことを求めます。作る側のソルバーが別の停止条件を使うなら、返す前にこの条件を満たすまで反復を続けるか、tol の意味の違いをメンテナと依頼主に諮ってください（10 節）
 
 ## 5. 不安定な入力（「黙って誤った値を返さない」の中身）
 
@@ -143,13 +143,13 @@ L5（内部の整合）: 行の和が 1（1e-12·K 以内）、各要素が [0, 
 | 使う部分だけ取り込める | 同: ルートから `accuracyScore` だけを import して束ねた結果に、推定器のコードが入らないこと。package.json が `type: module`、`sideEffects: false`、依存なし、exports の先が存在する |
 | 利用者の型検査 | 同: 利用者のプロジェクトを `NodeNext` と `Bundler` の 2 通り、strict、exactOptionalPropertyTypes、`lib: ES2022 + DOM`、`types: []`（@types/node なし）、`skipLibCheck: false` で型検査する |
 
-棟梁の `test-d/api.test-d.ts`（`npm run test:types`）も合わせて通ることを求めます。
+メンテナの `test-d/api.test-d.ts`（`npm run test:types`）も合わせて通ることを求めます。
 
 ## 8. train_test_split（未決事項 2 に依存）
 
 常に求めること: 大きさが sklearn と一致（test は ceil、train は floor、整数は個数）、train と test が重ならず範囲内、同じ randomState で同じ分割、違う seed で違う分割、shuffle: false は sklearn と同じ添字、stratify は各クラスの数が比例の floor と ceil の間、`trainTestSplit` が `trainTestSplitIndices` の行を選ぶこと。
 
-sklearn と同じ添字（numpy の RandomState）まで求めるかどうかは `reference/decisions.json` の `trainTestSplitReproducesSklearnIndices` で切り替えます。null（未決）の間は「open question 2 is decided」のテストが落ちます。値を決めるのは棟梁と依頼主で、検査役はそれを記録するだけです。
+sklearn と同じ添字（numpy の RandomState）まで求めるかどうかは `reference/decisions.json` の `trainTestSplitReproducesSklearnIndices` で切り替えます。null（未決）の間は「open question 2 is decided」のテストが落ちます。値を決めるのはメンテナと依頼主で、検査役はそれを記録するだけです。
 
 ## 9. 合格の定義
 
@@ -160,7 +160,7 @@ sklearn と同じ添字（numpy の RandomState）まで求めるかどうかは
 3. `npx vitest run test/conformance test/stability` がすべて通る（スキップは 8 節の決定によるものだけ）
 4. 検査のファイル（fixture、生成スクリプト、テスト）が、検査役が置いたときから変わっていない（`README.md` の手順 1）
 
-## 10. 依頼主との合意が要る点（棟梁へ）
+## 10. 依頼主との合意が要る点（メンテナへ）
 
 1. LogisticRegression の誤差: default モードで確率 5e-3、tight（tol 1e-10）で 1e-6、比べる相手は sklearn の目的関数の最適点。`tol` は sklearn の lbfgs と同じ意味（‖∇f‖∞ ≤ tol）を持つ、とすること
 2. 線形回帰の誤差を、たたき台の 1e-6 から「max(1e-9, 1e3·κ·ε)」に変えたこと（良条件ではより厳しい）
@@ -168,7 +168,9 @@ sklearn と同じ添字（numpy の RandomState）まで求めるかどうかは
 4. スケーラーの NaN は、sklearn と同じく欠損として扱っても、ValidationError でもよいこと
 5. 未決事項 2（train_test_split の添字を sklearn と同じにするか）の決定を `reference/decisions.json` に入れること
 
-## 11. 0.1.3 で足した基準（2026-12-13、外部検証 code.md F1・F3・F5、user.md 1、user-verification.md U4 を受けて）
+## 11. 0.1.3 で足した基準（2026-12-13、0.1.2 の外部検証を受けて）
+
+記号: F1・F3・F5 は 0.1.2 のコードの外部検証の指摘（F1 = 列の尺度が極端でほぼ共線な入力で LinearRegression の係数が警告なしに誤る、F5 = 反復の上限で止まった fit が収束を主張する）。「使う側の 1」は同じ検証の使う人の目での指摘（極端な大きさの r2Score）。S1〜S3、S5、U1〜U6 は 0.1.3 で依頼主と合意した使う側の基準（速さ、誤用の案内、型、CommonJS）。
 
 テストは `test/stability/conditioning.test.ts`、fixture は `reference/conditioning/`（`generate.py` で作る。厳密解は Python の fractions、ロジスティックの最適点は Decimal 90 桁の Newton、分離していないことは LP で確かめる。2 回作って MANIFEST の sha256 が同じ）。基準の数は fixture の `criteria` にある。
 
@@ -176,6 +178,6 @@ sklearn と同じ添字（numpy の RandomState）まで求めるかどうかは
 - **数値的な階数は sklearn の rank_ と同じ**（変異 M1）。特異値の比が min(n,p)·ε と max(n,p)·ε の間にある 3 件。rank < p なら `rank-deficient`
 - **罰則なしの LogisticRegression も、警告がなければ係数は正確**（変異 M6）。既定のオプションで `ill-conditioned`・`rank-deficient`・`separation`・`convergence` のどれも出さないなら、係数は厳密な最適点と係数ごとに 1e-5（同じ下限つき）、切片は `1e-5 · (|b*| + Σ_j max_i|x_ij| |w*_j|)` 以内。警告を出したときは確率が有限で和が 1（最適点からの目的関数の差は表示だけ）。入力は 2 列が 1e-1〜1e-8 の共線、標準化した κ は 2e1〜2e8 の 21 件
 - **収束の報告が正直（U4、F5）。** converged=true で `convergence` 警告がないなら、返した解での sklearn の目的関数の勾配の最大値が tol 以下。反復の上限で止まった fit（同じ入力で maxIter + 1 にすると先へ進む）は収束を主張しない。ちょうど上限の反復で基準を満たして止まったなら主張してよい。2〜4 クラス、tol は 1e-1・1e-4・1e-8、maxIter は 0〜8
-- **r2Score と score() の極端な大きさ（user.md 1）。** 値を 1e-300〜1e300 倍しても、厳密な R² と 1e-12（score は厳密な当てはめの R² と 1e-9）以内か、NumericalError。yTrue が定数のとき（forceFinite の既定）は、予測が 1 つでも違えば 0、全部同じなら 1（1e-200 では差の 2 乗がアンダーフローし、素朴な計算は 1 を返す）
+- **r2Score と score() の極端な大きさ（使う側の 1）。** 値を 1e-300〜1e300 倍しても、厳密な R² と 1e-12（score は厳密な当てはめの R² と 1e-9）以内か、NumericalError。yTrue が定数のとき（forceFinite の既定）は、予測が 1 つでも違えば 0、全部同じなら 1（1e-200 では差の 2 乗がアンダーフローし、素朴な計算は 1 を返す）
 
-これらは 0.1.2 と同じ src（main fe9c734）では 73 件落ちる（F1 の 12 点 2 とその Ridge 5、列の尺度の族 40（Ridge の族 108 件は落ちない）、r2Score 9、score 5、U4 12。全 350 件。M1 と M6 の検査は 0.1.2 では通り、その変異で落ちる）。CommonJS の require（U6）は 7 節の package.test.ts でも見る（0.1.2 では落ちる。exports の "default" 条件は "import" と並べても置き換えてもよい）。学習前の推定器の実行時の検査（api-types.test.ts）は、学習後の API がないこと、または型に出さない predict などが ValidationError（メッセージに fit）を投げることを認める（ux.md U6 の案。値を返したら落ちる）。速さと誤用の基準（user-verification.md の S1〜S3、S5、U1、U2、U4、U5、U6）は、テストではなく検査役の蓄積のスクリプトで判定のときに測る。保存と復元（V5、U3、D3 (c)）は 0.2 で、0.1.3 の判定の外。
+これらは 0.1.2 と同じ src（main fe9c734）では 73 件落ちる（F1 の 12 点 2 とその Ridge 5、列の尺度の族 40（Ridge の族 108 件は落ちない）、r2Score 9、score 5、U4 12。全 350 件。M1 と M6 の検査は 0.1.2 では通り、その変異で落ちる）。CommonJS の require（U6）は 7 節の package.test.ts でも見る（0.1.2 では落ちる。exports の "default" 条件は "import" と並べても置き換えてもよい）。学習前の推定器の実行時の検査（api-types.test.ts）は、学習後の API がないこと、または型に出さない predict などが ValidationError（メッセージに fit）を投げることを認める（0.1.3 の使い勝手の案。値を返したら落ちる）。速さと誤用の基準（S1〜S3、S5、U1、U2、U4、U5、U6）は、テストではなく、検査役が判定のときに、公開した tarball を空のプロジェクトに入れて別のスクリプトで測る。保存と復元（V5、U3、D3 (c)）は 0.2 で、0.1.3 の判定の外。

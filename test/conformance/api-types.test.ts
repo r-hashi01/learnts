@@ -1,6 +1,6 @@
 // Type requirements of the case, checked by the compiler (`npx tsc -p tsconfig.json --noEmit` type-checks this file;
 // every `@ts-expect-error` that stops being an error fails the type check) plus a few runtime facts.
-// Independent of the 棟梁's test-d/api.test-d.ts; see also test/conformance/package.test.ts for the published package.
+// Independent of the maintainer's test-d/api.test-d.ts; see also test/conformance/package.test.ts for the published package.
 import { describe, expect, it } from "vitest";
 import * as api from "../../src/index.js";
 import {
@@ -119,7 +119,7 @@ describe("public API surface (runtime)", () => {
     for (const k of ["toDense", "toVector", "toLabels", "fitLeastSquares", "fitRidge", "fitLogistic", "notImplemented"]) expect(keys).not.toContain(k);
   });
   it("unfitted estimators carry no fitted API at runtime either (absent, or a ValidationError that points to fit's result)", () => {
-    // 0.1.3 may add untyped predict/transform stubs to unfitted classes that throw a helpful error (ux.md U6); they
+    // 0.1.3 may add untyped predict/transform stubs to unfitted classes that throw a helpful error (0.1.3 usability); they
     // must never compute anything. Fitted data fields must be absent (undefined) or throw the same way.
     for (const e of [new LinearRegression(), new Ridge(), new LogisticRegression(), new StandardScaler(), new MinMaxScaler()]) {
       const r = e as unknown as Record<string, unknown>;

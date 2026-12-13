@@ -97,7 +97,7 @@ describe("Node ESM", () => {
     });
   }
   it("CommonJS require (U6): loads and computes where Node can require ESM, otherwise fails with ERR_REQUIRE_ESM", () => {
-    // user-verification.md U6 (agreed 2026-12-13): CommonJS users must either get a working package or a clear error.
+    // User-side criterion U6 (agreed with the client 2026-12-13): CommonJS users must either get a working package or a clear error.
     // Node >= 20.19 / 22.12 can require() an ES module (process.features.require_module); older Node cannot.
     const out = execFileSync(process.execPath, ["-e", [
       `try {`,

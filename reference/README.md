@@ -16,7 +16,7 @@ learnts を scikit-learn と突き合わせるための、正解の入出力と�
 ## 環境を作り直す
 
 ```sh
-cd /Users/ryusei/Documents/others/learnts
+# リポジトリの最上位で
 python3 --version                      # 3.9.9（pyenv）。scikit-learn 1.6 系は 3.9 で動く最後の系列
 python3 -m venv reference/.venv
 reference/.venv/bin/python -m pip install --no-cache-dir -r reference/requirements.txt
@@ -30,18 +30,18 @@ reference/.venv/bin/python reference/generate.py
 1. 検査のファイルが置いたときのままか確かめる（作る側は reference/、test/conformance/、test/stability/ を書き換えない約束）
 
    ```sh
-   cd /Users/ryusei/Documents/others/learnts
+   # リポジトリの最上位で
    shasum -a 256 -c reference/inspection.sha256
    ```
 
-   同じ一覧の写しが検査役の蓄積 `smeister/meisters/numerical-software-inspection/case-001-inspection.sha256` にあります。両方と照合してください
+   同じ一覧の写しを検査役がリポジトリの外に持っています。判定のときは両方と照合します
 
-2. `reference/decisions.json` の `trainTestSplitReproducesSklearnIndices` が true か false になっているか見る（null なら棟梁に聞く）
+2. `reference/decisions.json` の `trainTestSplitReproducesSklearnIndices` が true か false になっているか見る（null ならメンテナに聞く）
 3. 型と型の要件
 
    ```sh
    npx tsc -p tsconfig.json --noEmit      # api-types.test.ts の @ts-expect-error を含む
-   npm run test:types                     # 棟梁の test-d
+   npm run test:types                     # メンテナの test-d
    ```
 
 4. 突き合わせと不安定な入力（npm のキャッシュが要るときは `--cache "$TMPDIR/npm-cache"`）

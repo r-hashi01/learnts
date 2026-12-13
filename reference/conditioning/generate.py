@@ -1,6 +1,6 @@
-"""Fixture for test/stability/conditioning.test.ts (0.1.3, numerical-software-inspection).
+"""Fixture for test/stability/conditioning.test.ts (0.1.3, the inspector).
 
-"No warning => the coefficients are this accurate" on ill-conditioned inputs (code.md F1 and the same shape for Ridge),
+"No warning => the coefficients are this accurate" on ill-conditioned inputs (external review F1 and the same shape for Ridge),
 the numerical rank against sklearn's rank_ (mutation M1), r2Score / score() at extreme magnitudes, and
 "no warning => accurate" for unpenalized LogisticRegression on near-collinear designs (mutation M6).
 Exact answers: Python fractions on the double values (one rounding at the end); logistic optimum by Newton in
@@ -90,7 +90,7 @@ def linear_case(cid, model, X, y, fit_intercept=True, alpha=None, family=""):
     }
 
 
-# ------------------------------------------------------------------------------------------------ F1 (code.md)
+# ------------------------------------------------------------------------------------------------ F1 (external review)
 def f1_data():
     t = [-1 + 2 * i / 11 for i in range(12)]
     x1 = [1e6 * v for v in t]
@@ -274,7 +274,7 @@ def main():
             "id": f"rank-{i}", "X": Xr.tolist(), "y": yr.tolist(), "sklearnRank": int(lr.rank_),
             "sRatio": [float(x / s[0]) for x in s], "cutMax": max(n, p) * 2.0 ** -52, "cutMin": min(n, p) * 2.0 ** -52,
         })
-    # r2Score / score() at extreme magnitudes (user.md 1)
+    # r2Score / score() at extreme magnitudes (external user review 1)
     a = [1, -1, 3, 2.5, 0.3]
     b = [1.1, -1, 3, 2.4, 0.5]
     r2 = []

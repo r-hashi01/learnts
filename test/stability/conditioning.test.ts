@@ -1,19 +1,19 @@
-// 0.1.3 (numerical-software-inspection): "no warning => the numbers are this accurate" on ill-conditioned inputs.
+// 0.1.3 (the inspector): "no warning => the numbers are this accurate" on ill-conditioned inputs.
 // Fixture: reference/conditioning/conditioning.json (exact answers by Python fractions; reference/conditioning/generate.py).
 //
-// - LinearRegression / Ridge (code.md F1 and the same shape for Ridge, column-scale family): when neither
+// - LinearRegression / Ridge (external review F1 and the same shape for Ridge, column-scale family): when neither
 //   "ill-conditioned" nor "rank-deficient" is returned, every coefficient must be within coefRel of the exact solution
 //   (componentwise: |b_j - b*_j| <= coefRel * max(|b*_j|, coefFloorRel * max|b*|)) and the intercept within
 //   interceptRel * (|ymean| + sum |xmean_j b*_j|). With such a warning, predictions must still be accurate (predRel).
 //   The benign family (different units, not collinear) must not warn at all.
 // - rank equals sklearn's rank_ where a singular value lies between min(n,p)*eps*s0 and max(n,p)*eps*s0 (mutation M1).
-// - LogisticRegression (U4, code.md F5, user-verification P1): converged=true without a "convergence" warning must be
+// - LogisticRegression (user-side criterion U4, external review F5): converged=true without a "convergence" warning must be
 //   true: max |gradient of sklearn's objective| <= tol, and a fit stopped by the iteration limit (the same fit with
 //   maxIter + 1 runs further) must not claim convergence. Stopping exactly at maxIter because the criterion was met is fine.
 // - unpenalized LogisticRegression on near-collinear designs, default options (mutation M6): without an
 //   "ill-conditioned" / "rank-deficient" / "separation" / "convergence" warning every coefficient must be within
 //   logisticCoefRel of the exact optimum (Decimal Newton); with one, valid probabilities (the NLL gap is only reported).
-// - r2Score and .score() at extreme magnitudes (user.md 1): the exact value (r2Abs / scoreAbs) or NumericalError.
+// - r2Score and .score() at extreme magnitudes (external user review 1): the exact value (r2Abs / scoreAbs) or NumericalError.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -98,7 +98,7 @@ function linearCheck(tc: LinearCase): Verdict {
   return "defined";
 }
 
-describe("least squares: no warning => accurate coefficients (code.md F1)", () => {
+describe("least squares: no warning => accurate coefficients (external review F1)", () => {
   for (const fam of ["f1", "f1-ridge", "colscale", "colscale-ridge", "benign"]) {
     const cases = doc.linear.filter((c) => c.family === fam);
     it.each(cases.map((c) => [c.id, c] as const))(`${fam}: %s`, (_id, tc) => {
@@ -120,7 +120,7 @@ describe("least squares: numerical rank as sklearn rank_ (mutation M1)", () => {
   });
 });
 
-describe("r2Score and score() at extreme magnitudes: exact value or NumericalError (user.md 1)", () => {
+describe("r2Score and score() at extreme magnitudes: exact value or NumericalError (external user review 1)", () => {
   it.each(doc.r2.map((c) => [c.id, c] as const))("r2Score %s", (_id, tc) => {
     let v: number;
     try {
