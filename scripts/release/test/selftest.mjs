@@ -115,10 +115,41 @@ function check(name, r, code, re) {
   void base;
 }
 
-// plan.mjs: after 0.1.2, an existing v<V> must look like the tag job's tag (RELEASING.md, "A tag v<V> made
-// outside the workflow"). The tag is made the way release.yml's tag job makes it: git -c user.name/user.email
-// (without the GIT_COMMITTER_* of this test's env, which would override -c), message with "merge commit <commit>".
-function tagLike(dir, version, commit, { name = "github-actions[bot]", email = "41898282+github-actions[bot]@users.noreply.github.com", msgCommit = commit } = {}) {
+// plan.mjs: after 0.1.2, an existing v<V> must look like the tag job's tag (RELEASING.md, "When a release run
+// fails", row "plan: v<V> exists but was not made by the release workflow"). The tag job's own lines from
+// release.yml (the message and `git -c user.name=... -c user.email=... tag -a`) are run here, so a change to
+// the tagger or the message in release.yml, or to WORKFLOW_TAGGER or "merge commit" in plan.mjs, fails this
+// test. They run without the GIT_COMMITTER_* of this test's env, which would override -c, and with -u, so a
+// new variable in those lines fails too.
+const releaseYml = readFileSync(resolve(scripts, "..", "..", ".github", "workflows", "release.yml"), "utf8");
+function tagJobLines() {
+  const lines = releaseYml.split("\n");
+  const start = lines.findIndex((l) => /^  tag:\s*$/.test(l));
+  if (start < 0) return null;
+  const next = lines.findIndex((l, i) => i > start && /^  [A-Za-z0-9_-]+:\s*$/.test(l));
+  const job = lines.slice(start, next < 0 ? lines.length : next);
+  const from = job.findIndex((l) => /^\s*msg="\$\(printf /.test(l));
+  const to = job.findIndex((l, i) => from >= 0 && i >= from && /\btag -a "\$TAG" -m "\$msg" "\$COMMIT"\s*$/.test(l));
+  if (from < 0 || to < 0) return null;
+  const text = job.slice(from, to + 1).map((l) => l.trim()).join("\n");
+  const name = /\buser\.name='([^']+)'/.exec(text)?.[1];
+  const email = /\buser\.email='([^']+)'/.exec(text)?.[1];
+  return name && email ? { text, name, email } : null;
+}
+const tagJob = tagJobLines();
+check("release.yml: the tag job's lines that write the message and create the tag (user.name, user.email) are found",
+  tagJob ? { code: 0, out: tagJob.text } : { code: 1, out: 'no msg="$(printf ... through tag -a "$TAG" -m "$msg" "$COMMIT" with user.name and user.email in the tag job' }, 0);
+function tagByJob(dir, version, commit) {
+  const e = {
+    ...env, TAG: `v${version}`, NAME: "@t/pkg", VERSION: version, COMMIT: commit, PR_HEAD: H("f"), CONTENT: H("a"), FILES: "3",
+    SHASUM: "x", GITHUB_SERVER_URL: "https://github.com", GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "1", GITHUB_RUN_ATTEMPT: "1",
+  };
+  delete e.GIT_COMMITTER_NAME; delete e.GIT_COMMITTER_EMAIL;
+  const r = spawnSync("bash", ["--noprofile", "--norc", "-euo", "pipefail", "-c", tagJob?.text ?? "exit 1"], { cwd: dir, env: e, encoding: "utf8" });
+  return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") };
+}
+// A tag like the tag job's, with one part changed (for the cases that must stop).
+function tagLike(dir, version, commit, { name = tagJob?.name ?? "-", email = tagJob?.email ?? "-", msgCommit = commit } = {}) {
   const e = { ...env }; delete e.GIT_COMMITTER_NAME; delete e.GIT_COMMITTER_EMAIL;
   const msg = `@t/pkg ${version}\n\nmerge commit ${msgCommit}\npull request head ${H("f")}\ncontent sha256 ${H("a")}, 3 files\ntarball shasum x\nrun https://github.com/o/r/actions/runs/1 attempt 1`;
   execFileSync("git", ["-c", `user.name=${name}`, "-c", `user.email=${email}`, "tag", "-a", `v${version}`, "-m", msg, commit], { cwd: dir, env: e, stdio: "ignore" });
@@ -127,8 +158,8 @@ function tagLike(dir, version, commit, { name = "github-actions[bot]", email = "
   const { dir } = released();
   check("plan: v0.1.2 made by hand (0.1.2 is the last hand-made tag) -> no release", run(dir, "plan.mjs"), 0, /release: {2}false/);
   releasePR(dir, "0.1.3"); const m = merge(dir, "rel-0.1.3");
-  tagLike(dir, "0.1.3", m);
-  check("plan: v0.1.3 made like the tag job (github-actions[bot], merge commit) -> no release", run(dir, "plan.mjs"), 0, /release: {2}false/);
+  check("release.yml tag job's lines: create v0.1.3 at the merge commit", tagByJob(dir, "0.1.3", m), 0);
+  check("plan: v0.1.3 made by release.yml's tag job (its tagger, merge commit) -> no release", run(dir, "plan.mjs"), 0, /release: {2}false/);
   docsMerge(dir, "after013");
   check("plan --preview: a later pull request with v0.1.3 from the tag job -> releases nothing", run(dir, "plan.mjs", ["--preview"]), 0, /merging this pull request releases nothing/);
 }
@@ -143,7 +174,7 @@ function tagLike(dir, version, commit, { name = "github-actions[bot]", email = "
   const { dir } = released();
   releasePR(dir, "0.1.3"); const m = merge(dir, "rel-0.1.3");
   tagLike(dir, "0.1.3", m, { name: "r-hashi01", email: "r@example.invalid" });
-  check("plan: v0.1.3 with the tag job's message but another tagger -> stop", run(dir, "plan.mjs"), 1, /tagger is r-hashi01 <r@example\.invalid>, not github-actions\[bot\]/);
+  check("plan: v0.1.3 with the tag job's message but another tagger -> stop", run(dir, "plan.mjs"), 1, /tagger is r-hashi01 <r@example\.invalid>, not github-actions\[bot\] <41898282\+github-actions\[bot\]@users\.noreply\.github\.com>/);
 }
 {
   const { dir, base } = released();
@@ -274,6 +305,41 @@ function tagLike(dir, version, commit, { name = "github-actions[bot]", email = "
   check("inspected validate: files 0 -> stop", run(dir, "inspected.mjs", ["validate"]), 1, /files must be a positive integer/);
   writeFileSync(join(dir, "release", "inspected-values.json"), "{");
   check("inspected validate: not JSON -> stop", run(dir, "inspected.mjs", ["validate"]), 1, /inspected values/);
+}
+
+// ---- references to RELEASING.md from the release scripts and workflows (release-inspection 008, O-a). A
+// reference is the file name, a comma and a heading in double quotes, optionally followed by a comma, the word
+// row and a text in double quotes. The heading must exist (exactly, or followed by " (" or ":"); the text must
+// start the first cell (without backticks) of a table row in that section. This file is scanned too.
+{
+  const doc = readFileSync(resolve(scripts, "..", "..", "RELEASING.md"), "utf8").split("\n");
+  const heads = doc.map((l, i) => [i, /^(#+) (.*)$/.exec(l)]).filter(([, h]) => h).map(([i, h]) => ({ i, level: h[1].length, text: h[2] }));
+  const section = (title) => {
+    const h = heads.find((x) => x.text === title || x.text.startsWith(`${title} (`) || x.text.startsWith(`${title}:`));
+    if (!h) return null;
+    const end = heads.find((x) => x.i > h.i && x.level <= h.level);
+    return doc.slice(h.i + 1, end ? end.i : doc.length);
+  };
+  const files = [
+    ...["plan.mjs", "guard.mjs", "pack.mjs", "inspected.mjs", "lib.mjs", "smoke.mjs", "verify-published.mjs"].map((f) => join(scripts, f)),
+    join(here, "selftest.mjs"),
+    ...["ci.yml", "release.yml"].map((f) => resolve(scripts, "..", "..", ".github", "workflows", f)),
+  ];
+  const bad = []; let count = 0;
+  for (const f of files) {
+    const text = readFileSync(f, "utf8").replace(/\n\s*(\/\/|#)\s*/g, " "); // join comment lines
+    for (const [, title, row] of text.matchAll(/RELEASING\.md, "([^"]+)"(?:, row "([^"]+)")?/g)) {
+      count++;
+      const lines = section(title);
+      if (!lines) { bad.push(`${f}: no heading "${title}"`); continue; }
+      if (row && !lines.some((l) => l.startsWith("|") && l.split("|")[1].replaceAll("`", "").trim().startsWith(row))) bad.push(`${f}: no row "${row}" in "${title}"`);
+    }
+  }
+  check(`references: every heading and row of RELEASING.md named by the release scripts and workflows exists (${count} found)`, { code: bad.length || !count ? 1 : 0, out: bad.join("\n") }, 0);
+  // Step 5 of "Releasing a version" reads the tag back and compares its tagger with a literal: the tag job's.
+  const want = `grep -qxF "tagger ${tagJob?.name} <${tagJob?.email}>"`;
+  const step5 = (section("Releasing a version") ?? []).filter((l) => l.includes('grep -qxF "tagger '));
+  check("references: RELEASING.md step 5 compares the tag's tagger with release.yml's tag job", { code: tagJob && step5.length === 1 && step5[0].includes(want) ? 0 : 1, out: `want ${want}\nfound ${step5.join("\n")}` }, 0);
 }
 
 rmSync(root, { recursive: true, force: true });

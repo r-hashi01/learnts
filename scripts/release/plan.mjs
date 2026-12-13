@@ -26,7 +26,8 @@ import { SEMVER, cmpSemver, tryGit, versionTags } from "./lib.mjs";
 
 // Tags v0.1.0 .. v0.1.2 were made by hand; from 0.1.3 on, only the tag job of release.yml makes v<V>.
 const LAST_HAND_TAGGED = "0.1.2";
-// What the tag job of release.yml writes (git -c user.name=... -c user.email=... tag -a).
+// What the tag job of release.yml writes (git -c user.name=... -c user.email=... tag -a). The selftest runs
+// that job's own lines and fails if this and the tag they make disagree.
 const WORKFLOW_TAGGER = "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>";
 
 // Problems with a release tag that the workflow should have made, or [] if it looks like the workflow's.
@@ -67,8 +68,9 @@ if (!problems.length) {
     problems.push(`${tag} exists and points to ${existing.commit}, which is not in the history of HEAD ${head}`);
   } else if (cmpSemver(version, LAST_HAND_TAGGED) > 0 && (foreign = notMadeByWorkflow(tag, existing.commit)).length) {
     problems.push(`${tag} exists but was not made by the release workflow (${foreign.join("; ")}): ` +
-      `made by hand or by mistake, so no release run staged ${version} (a run stages only after creating the tag itself). ` +
-      `RELEASING.md, "A tag v<V> made outside the workflow"`);
+      `made by hand or by mistake, so no release run staged ${version} (a run stages only after creating the tag itself); ` +
+      `or the tag job writes another tagger or message than this script expects (then it did stage). ` +
+      `RELEASING.md, "When a release run fails", row "plan: v<V> exists but was not made by the release workflow"`);
   } else {
     release = false;
     reason = `${tag} exists (commit ${existing.commit}): ${preview ? "merging this pull request releases nothing" : "nothing to release"}`;
