@@ -1,13 +1,13 @@
-import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
 import { toDense } from "../core/matrix.js";
 import type { MatrixLike } from "../core/types.js";
 import { TEN_EPS, checkFeatures, rowsOf } from "./_common.js";
 
 export interface MinMaxScalerParams {
   /** Target range `[min, max]`, finite with min < max. Default [0, 1]. */
-  readonly featureRange?: readonly [number, number];
+  readonly featureRange?: readonly [number, number] | undefined;
   /** Clip transformed values to featureRange. Default false. */
-  readonly clip?: boolean;
+  readonly clip?: boolean | undefined;
 }
 
 /**
@@ -25,7 +25,7 @@ export class MinMaxScaler {
   readonly featureRange: readonly [number, number];
   readonly clip: boolean;
   constructor(params: MinMaxScalerParams = {}) {
-    checkOptionsObject(params, "params");
+    checkOptions(params, "MinMaxScaler", ["featureRange", "clip"], { copy: "learnts never modifies its inputs; every call already works on a copy." }, "params");
     const fr = withDefault<readonly [number, number]>(params.featureRange, [0, 1], "featureRange");
     if (!Array.isArray(fr) || fr.length !== 2 || typeof fr[0] !== "number" || typeof fr[1] !== "number" || !Number.isFinite(fr[0]) || !Number.isFinite(fr[1])) {
       throw new ValidationError("featureRange must be a pair of finite numbers [min, max].");
@@ -38,7 +38,8 @@ export class MinMaxScaler {
     }
     this.featureRange = Object.freeze([fr[0], fr[1]] as const);
     this.clip = withDefault(params.clip, false, "clip");
-    if (typeof this.clip !== "boolean") throw new ValidationError("clip must be a boolean.");
+    if (typeof this.clip !== "boolean") throw new ValidationError(`clip must be a boolean; got ${describeValue(this.clip)}.`);
+    Object.freeze(this);
   }
   fit(X: MatrixLike): FittedMinMaxScaler {
     const { rows: n, cols: p, data } = toDense(X, "X", { allowNaN: true });
@@ -99,6 +100,8 @@ export class FittedMinMaxScaler {
     readonly nSamplesSeen: number,
     readonly nFeaturesIn: number,
   ) {
+    // Fresh per-feature arrays owned by this model: frozen so "immutable" holds at run time too.
+    for (const a of [featureRange, dataMin, dataMax, dataRange, scale, min]) Object.freeze(a);
     Object.freeze(this);
   }
   /** x * scale + min per feature, then clipped to featureRange when `clip` is set. NaN stays NaN. */

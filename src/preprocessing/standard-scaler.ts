@@ -1,14 +1,14 @@
-import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
 import { toDense } from "../core/matrix.js";
 import type { MatrixLike } from "../core/types.js";
-import { columnSums } from "../metrics/_numeric.js";
+import { columnSums, ldexp } from "../metrics/_numeric.js";
 import { checkFeatures, rowsOf } from "./_common.js";
 
 export interface StandardScalerParams {
   /** Center to zero mean. Default true. */
-  readonly withMean?: boolean;
+  readonly withMean?: boolean | undefined;
   /** Scale to unit variance. Default true. */
-  readonly withStd?: boolean;
+  readonly withStd?: boolean | undefined;
 }
 
 /**
@@ -24,11 +24,12 @@ export class StandardScaler {
   readonly withMean: boolean;
   readonly withStd: boolean;
   constructor(params: StandardScalerParams = {}) {
-    checkOptionsObject(params, "params");
+    checkOptions(params, "StandardScaler", ["withMean", "withStd"], { copy: "learnts never modifies its inputs; every call already works on a copy." }, "params");
     this.withMean = withDefault(params.withMean, true, "withMean");
     this.withStd = withDefault(params.withStd, true, "withStd");
-    if (typeof this.withMean !== "boolean") throw new ValidationError("withMean must be a boolean.");
-    if (typeof this.withStd !== "boolean") throw new ValidationError("withStd must be a boolean.");
+    if (typeof this.withMean !== "boolean") throw new ValidationError(`withMean must be a boolean; got ${describeValue(this.withMean)}.`);
+    if (typeof this.withStd !== "boolean") throw new ValidationError(`withStd must be a boolean; got ${describeValue(this.withStd)}.`);
+    Object.freeze(this);
   }
   fit(X: MatrixLike): FittedStandardScaler {
     const M = toDense(X, "X", { allowNaN: true });
@@ -113,6 +114,12 @@ export class FittedStandardScaler {
     readonly nSamplesSeen: number | readonly number[],
     readonly nFeaturesIn: number,
   ) {
+    // The per-feature arrays are fresh copies owned by this model; freezing them makes "immutable" hold
+    // at run time too (writing to them throws a TypeError in strict mode), as for the linear models.
+    if (mean !== null) Object.freeze(mean);
+    if (variance !== null) Object.freeze(variance);
+    if (scale !== null) Object.freeze(scale);
+    if (typeof nSamplesSeen !== "number") Object.freeze(nSamplesSeen);
     Object.freeze(this);
   }
   /** (x - mean) / scale per feature; NaN stays NaN. */
@@ -160,13 +167,6 @@ function overflowed(acc: Float64Array, counts: Float64Array): boolean {
   return false;
 }
 
-/** x * 2^e without intermediate overflow or underflow for |e| up to ~2100. */
-function ldexp(x: number, e: number): number {
-  while (e > 1000) { x *= 2 ** 1000; e -= 1000; }
-  while (e < -1000) { x *= 2 ** -1000; e += 1000; }
-  return x * 2 ** e;
-}
-
 /**
  * Mean and variance of the columns whose accumulations overflowed, computed (same two-pass formula
  * and summation order) on the column multiplied by 2^-e, where 2^e > max |x|. Scaling by a power of two
@@ -184,6 +184,7 @@ function wideStats(
     if (Number.isFinite(sum[j]!) && (correction === null || Number.isFinite(correction[j]!)) && (unnorm === null || Number.isFinite(unnorm[j]!))) continue;
     let m = 0;
     for (let i = 0; i < n; i++) { const a = Math.abs(data[i * p + j]!); if (a > m) m = a; } // NaN compares false
+    if (!Number.isFinite(m)) continue; // unreachable (fit rejects Infinity); keeps ldexp away from e = Infinity
     const e = Math.floor(Math.log2(m)) + 1;
     exp[j] = e;
     factor[j] = ldexp(1, -e);

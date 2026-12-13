@@ -1,5 +1,5 @@
 /** Internal helpers shared by the linear estimators. Not public API. */
-import { ValidationError } from "../core/errors.js";
+import { ValidationError, describeValue } from "../core/errors.js";
 import { toDense } from "../core/matrix.js";
 import type { DenseMatrix, FitWarning, MatrixLike } from "../core/types.js";
 
@@ -26,7 +26,7 @@ export function linearScores(M: DenseMatrix, coef: ArrayLike<number>, intercept:
 }
 
 export function checkBoolean(v: unknown, name: string): boolean {
-  if (typeof v !== "boolean") throw new ValidationError(`${name} must be a boolean; got ${String(v)}.`);
+  if (typeof v !== "boolean") throw new ValidationError(`${name} must be a boolean; got ${describeValue(v)}.`);
   return v;
 }
 

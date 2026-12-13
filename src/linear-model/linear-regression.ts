@@ -1,4 +1,4 @@
-import { withDefault, checkOptionsObject } from "../core/errors.js";
+import { withDefault, checkOptions } from "../core/errors.js";
 import { checkSameLength, toDense, toVector } from "../core/matrix.js";
 import type { FitWarning, MatrixLike, VectorLike } from "../core/types.js";
 import { fitLeastSquares } from "../internal/solvers.js";
@@ -7,7 +7,7 @@ import { checkBoolean, checkPredictX, freezeWarnings, linearScores } from "./_co
 
 export interface LinearRegressionParams {
   /** Fit an intercept. Default true. */
-  readonly fitIntercept?: boolean;
+  readonly fitIntercept?: boolean | undefined;
 }
 
 /**
@@ -18,8 +18,13 @@ export interface LinearRegressionParams {
 export class LinearRegression {
   readonly fitIntercept: boolean;
   constructor(params: LinearRegressionParams = {}) {
-    checkOptionsObject(params, "params");
+    checkOptions(params, "LinearRegression", ["fitIntercept"], {
+      copyx: "learnts never modifies its inputs; every call already works on a copy.",
+      njobs: "learnts runs single-threaded and has no parallelism option.",
+      positive: "non-negative coefficients are not implemented.",
+    }, "params");
     this.fitIntercept = checkBoolean(withDefault(params.fitIntercept, true, "fitIntercept"), "fitIntercept");
+    Object.freeze(this);
   }
   /** `X`: (nSamples, nFeatures), finite. `y`: length nSamples, finite. */
   fit(X: MatrixLike, y: VectorLike): FittedLinearRegression {

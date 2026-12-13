@@ -1,4 +1,4 @@
-import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
 import { checkSameLength, toDense, toVector } from "../core/matrix.js";
 import type { FitWarning, MatrixLike, VectorLike } from "../core/types.js";
 import { fitRidge } from "../internal/solvers.js";
@@ -7,9 +7,9 @@ import { checkBoolean, checkPredictX, freezeWarnings, linearScores } from "./_co
 
 export interface RidgeParams {
   /** L2 penalty strength, finite and >= 0. Default 1. */
-  readonly alpha?: number;
+  readonly alpha?: number | undefined;
   /** Fit an (unpenalized) intercept. Default true. */
-  readonly fitIntercept?: boolean;
+  readonly fitIntercept?: boolean | undefined;
 }
 
 /** Linear least squares with an L2 penalty `alpha * ||coef||^2` (sklearn `Ridge`; the intercept is not penalized). */
@@ -17,13 +17,21 @@ export class Ridge {
   readonly alpha: number;
   readonly fitIntercept: boolean;
   constructor(params: RidgeParams = {}) {
-    checkOptionsObject(params, "params");
+    checkOptions(params, "Ridge", ["alpha", "fitIntercept"], {
+      copyx: "learnts never modifies its inputs; every call already works on a copy.",
+      solver: "Ridge always uses its own direct solver (there is no solver choice).",
+      maxiter: "Ridge is solved directly, without iterations.",
+      tol: "Ridge is solved directly, without iterations.",
+      positive: "non-negative coefficients are not implemented.",
+      randomstate: "the solver is deterministic and uses no randomness.",
+    }, "params");
     const alpha = withDefault(params.alpha, 1, "alpha");
     if (typeof alpha !== "number" || !Number.isFinite(alpha) || alpha < 0) {
-      throw new ValidationError(`alpha must be a finite number >= 0; got ${String(alpha)}.`);
+      throw new ValidationError(`alpha must be a finite number >= 0; got ${describeValue(alpha)}.`);
     }
     this.alpha = alpha;
     this.fitIntercept = checkBoolean(withDefault(params.fitIntercept, true, "fitIntercept"), "fitIntercept");
+    Object.freeze(this);
   }
   /** `X`: (nSamples, nFeatures), finite. `y`: length nSamples, finite. */
   fit(X: MatrixLike, y: VectorLike): FittedRidge {

@@ -1,8 +1,8 @@
-import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
 import { checkSameLength, toVector, uniqueLabels } from "../core/matrix.js";
 import type { Label, VectorLike } from "../core/types.js";
 import { checkLabelsOption, checkSameLabelKind, toClassLabels } from "./_labels.js";
-import { pairwiseSum, weightedMean } from "./_numeric.js";
+import { ldexp, pairwiseSum, rescaleExponent, scaleByPow2, weightedMean } from "./_numeric.js";
 
 /** Labels accepted by classification metrics: an array of labels, or any numeric array for numeric labels. */
 export type LabelsLike<L extends Label> = ReadonlyArray<L> | (L extends number ? ArrayLike<number> : never);
@@ -10,7 +10,14 @@ export type LabelsLike<L extends Label> = ReadonlyArray<L> | (L extends number ?
 interface Targets<L extends Label> {
   readonly yt: L[];
   readonly yp: L[];
+  /** Weights divided by 2^wExp (see below). */
   readonly w: Float64Array | undefined;
+  /**
+   * Power-of-two exponent the weights were divided by (0 for ordinary weights). Weights beyond ~1e+-75
+   * are rescaled so weighted counts cannot overflow (sklearn returns NaN for, e.g., accuracy with
+   * weights of 1e308). Ratios need no correction; weighted counts are multiplied back by 2^wExp.
+   */
+  readonly wExp: number;
 }
 
 /**
@@ -27,7 +34,9 @@ function checkTargets<L extends Label>(yTrue: LabelsLike<L>, yPred: LabelsLike<L
     w = toVector(sampleWeight, "sampleWeight");
     checkSameLength(yt, w, "yTrue", "sampleWeight");
   }
-  return { yt, yp, w };
+  const wExp = w === undefined ? 0 : rescaleExponent(w);
+  if (w !== undefined) scaleByPow2(w, wExp);
+  return { yt, yp, w, wExp };
 }
 
 function zeroWeights(): never {
@@ -36,9 +45,9 @@ function zeroWeights(): never {
 
 export interface AccuracyOptions {
   /** Return the fraction (default true) or the count (weighted count with `sampleWeight`) of correct predictions. */
-  readonly normalize?: boolean;
+  readonly normalize?: boolean | undefined;
   /** Finite per-sample weights. Weights summing to 0 throw a `ValidationError` when `normalize` is true. */
-  readonly sampleWeight?: VectorLike;
+  readonly sampleWeight?: VectorLike | undefined;
 }
 
 /**
@@ -46,10 +55,10 @@ export interface AccuracyOptions {
  * and 0 with `normalize: false`.
  */
 export function accuracyScore<L extends Label>(yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options: AccuracyOptions = {}): number {
-  checkOptionsObject(options, "options");
+  checkOptions(options, "accuracyScore", ["normalize", "sampleWeight"]);
   const normalize = withDefault(options.normalize, true, "normalize");
-  if (typeof normalize !== "boolean") throw new ValidationError("normalize must be a boolean.");
-  const { yt, yp, w } = checkTargets(yTrue, yPred, options.sampleWeight);
+  if (typeof normalize !== "boolean") throw new ValidationError(`normalize must be a boolean; got ${describeValue(normalize)}.`);
+  const { yt, yp, w, wExp } = checkTargets(yTrue, yPred, options.sampleWeight);
   const n = yt.length;
   const score = new Float64Array(n);
   for (let i = 0; i < n; i++) score[i] = yt[i] === yp[i] ? 1 : 0;
@@ -60,7 +69,7 @@ export function accuracyScore<L extends Label>(yTrue: LabelsLike<L>, yPred: Labe
   if (w === undefined) return pairwiseSum(score);
   let s = 0;
   for (let i = 0; i < n; i++) s += score[i]! * w[i]!;
-  return s;
+  return ldexp(s, wExp);
 }
 
 export type Average = "binary" | "micro" | "macro" | "weighted";
@@ -71,19 +80,19 @@ export interface PrfOptions<L extends Label> {
    * include labels absent from the data. Default: sorted union of yTrue and yPred. Ignored for
    * average "binary" (as sklearn). Duplicates are rejected.
    */
-  readonly labels?: ReadonlyArray<L>;
+  readonly labels?: ReadonlyArray<L> | undefined;
   /**
    * Positive class for average "binary". Default 1 (as sklearn), so string labels need an explicit
    * `posLabel` whenever both classes are present. Ignored by the other averages.
    */
-  readonly posLabel?: L;
+  readonly posLabel?: L | undefined;
   /** Finite per-sample weights. */
-  readonly sampleWeight?: VectorLike;
+  readonly sampleWeight?: VectorLike | undefined;
   /**
    * Value when the metric is 0/0. Default 0 (sklearn's default "warn" also yields 0; learnts never
    * prints). With "nan", undefined per-label values are excluded from macro / weighted averages, as sklearn.
    */
-  readonly zeroDivision?: 0 | 1 | "nan";
+  readonly zeroDivision?: 0 | 1 | "nan" | undefined;
 }
 
 /** `average: null` returns one score per label; any other average (default "binary") returns one number. */
@@ -115,13 +124,16 @@ function nanAverage(a: Float64Array, weights: Float64Array | undefined): number 
   return weightedMean(av, wv, zeroWeights);
 }
 
+const PRF_OPTIONS = ["average", "labels", "posLabel", "sampleWeight", "zeroDivision"] as const;
+const PRF_NAMES: Readonly<Record<Metric, string>> = { precision: "precisionScore", recall: "recallScore", f1: "f1Score" };
+
 function prf<L extends Label>(
   metric: Metric,
   yTrue: LabelsLike<L>,
   yPred: LabelsLike<L>,
-  options: (PrfOptions<L> & { readonly average?: Average | null }) | undefined,
+  options: (PrfOptions<L> & { readonly average?: Average | null | undefined }) | undefined,
 ): number | number[] {
-  checkOptionsObject(options, "options");
+  checkOptions(options, PRF_NAMES[metric], PRF_OPTIONS);
   const opts = options === undefined ? {} : options;
   const average = opts.average === undefined ? "binary" : opts.average;
   if (!AVERAGES.includes(average)) {
@@ -188,22 +200,22 @@ function prf<L extends Label>(
 }
 
 /** Precision tp / (tp + fp) (sklearn `precision_score`). */
-export function precisionScore<L extends Label, A extends Average | null = "binary">(
-  yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options?: PrfOptions<L> & { readonly average?: A },
+export function precisionScore<L extends Label, A extends Average | null | undefined = "binary">(
+  yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options?: PrfOptions<L> & { readonly average?: A | undefined },
 ): PrfResult<A> {
   return prf("precision", yTrue, yPred, options) as PrfResult<A>;
 }
 
 /** Recall tp / (tp + fn) (sklearn `recall_score`). */
-export function recallScore<L extends Label, A extends Average | null = "binary">(
-  yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options?: PrfOptions<L> & { readonly average?: A },
+export function recallScore<L extends Label, A extends Average | null | undefined = "binary">(
+  yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options?: PrfOptions<L> & { readonly average?: A | undefined },
 ): PrfResult<A> {
   return prf("recall", yTrue, yPred, options) as PrfResult<A>;
 }
 
 /** F1 = 2 tp / (2 tp + fp + fn) (sklearn `f1_score`; 0/0 is governed by `zeroDivision`). */
-export function f1Score<L extends Label, A extends Average | null = "binary">(
-  yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options?: PrfOptions<L> & { readonly average?: A },
+export function f1Score<L extends Label, A extends Average | null | undefined = "binary">(
+  yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options?: PrfOptions<L> & { readonly average?: A | undefined },
 ): PrfResult<A> {
   return prf("f1", yTrue, yPred, options) as PrfResult<A>;
 }
@@ -214,11 +226,11 @@ export interface ConfusionMatrixOptions<L extends Label> {
    * label is not listed are ignored. Must be non-empty, without duplicates, and (when yTrue is
    * non-empty) contain at least one label present in yTrue, as sklearn.
    */
-  readonly labels?: ReadonlyArray<L>;
+  readonly labels?: ReadonlyArray<L> | undefined;
   /** Finite per-sample weights. */
-  readonly sampleWeight?: VectorLike;
+  readonly sampleWeight?: VectorLike | undefined;
   /** Normalize over true rows, predicted columns, or all. Default: counts. Rows/columns summing to 0 give 0. */
-  readonly normalize?: "true" | "pred" | "all";
+  readonly normalize?: "true" | "pred" | "all" | undefined;
 }
 
 /** `np.nan_to_num`: NaN -> 0, +-Infinity -> +-Number.MAX_VALUE. */
@@ -231,12 +243,12 @@ function nanToNum(v: number): number {
 
 /** Rows are true labels, columns are predicted labels, both in `labels` order (sklearn `confusion_matrix`). */
 export function confusionMatrix<L extends Label>(yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options: ConfusionMatrixOptions<L> = {}): number[][] {
-  checkOptionsObject(options, "options");
+  checkOptions(options, "confusionMatrix", ["labels", "sampleWeight", "normalize"]);
   const normalize = options.normalize;
   if (normalize !== undefined && normalize !== "true" && normalize !== "pred" && normalize !== "all") {
     throw new ValidationError(`normalize must be "true", "pred", "all" or undefined; got ${JSON.stringify(normalize)}.`);
   }
-  const { yt, yp, w } = checkTargets(yTrue, yPred, options.sampleWeight);
+  const { yt, yp, w, wExp } = checkTargets(yTrue, yPred, options.sampleWeight);
   let labels: L[];
   if (options.labels === undefined) labels = uniqueLabels<L>(yt, yp);
   else {
@@ -270,6 +282,8 @@ export function confusionMatrix<L extends Label>(yTrue: LabelsLike<L>, yPred: La
   } else if (normalize === "all") {
     const s = pairwiseSum(cm);
     for (let j = 0; j < cm.length; j++) cm[j] = nanToNum(cm[j]! / s);
+  } else if (wExp !== 0) {
+    for (let j = 0; j < cm.length; j++) cm[j] = ldexp(cm[j]!, wExp); // weighted counts in the caller's scale
   }
   const out: number[][] = new Array(k);
   for (let r = 0; r < k; r++) out[r] = Array.from(cm.subarray(r * k, (r + 1) * k));

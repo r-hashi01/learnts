@@ -1,4 +1,4 @@
-import { ValidationError } from "./errors.js";
+import { ValidationError, describeValue } from "./errors.js";
 import type { DenseMatrix, Label, MatrixLike, VectorLike } from "./types.js";
 
 export interface MatrixCheckOptions {
@@ -40,7 +40,11 @@ export function toDense(X: MatrixLike, name = "X", opts: MatrixCheckOptions = {}
     const first = X[0];
     cols = first === undefined ? 0 : first.length;
     if (first !== undefined && (typeof first !== "object" || first === null || typeof first.length !== "number")) {
-      throw new ValidationError(`${name} must be 2-D (an array of rows); got a 1-D array. Wrap a single feature as [[x0], [x1], ...].`);
+      throw new ValidationError(
+        `${name} must be 2-D (an array of rows); got a 1-D array of length ${rows}. ` +
+          `For one sample with several features, wrap it as one row: [[x0, x1, ...]]. ` +
+          `For several samples of a single feature, use one row per sample: [[x0], [x1], ...].`,
+      );
     }
     data = new Float64Array(rows * cols);
     for (let i = 0; i < rows; i++) {
@@ -48,7 +52,7 @@ export function toDense(X: MatrixLike, name = "X", opts: MatrixCheckOptions = {}
       if (r.length !== cols) throw new ValidationError(`${name} is ragged: row 0 has ${cols} columns, row ${i} has ${r.length}.`);
       for (let j = 0; j < cols; j++) {
         const v = r[j]!;
-        if (typeof v !== "number") throw new ValidationError(`${name}[${i}][${j}] is not a number.`);
+        if (typeof v !== "number") throw new ValidationError(`${name}[${i}][${j}] is not a number; got ${describeValue(v)}.`);
         checkValue(v, allowNaN, name, i, j);
         data[i * cols + j] = v;
       }
@@ -66,7 +70,9 @@ export function toVector(y: VectorLike, name = "y", opts: { readonly allowNaN?: 
   for (let i = 0; i < y.length; i++) {
     const v = y[i];
     if (typeof v !== "number") {
-      throw new ValidationError(`${name}[${i}] is not a number${Array.isArray(v) ? " (got a nested array; y must be 1-D)" : ""}.`);
+      throw new ValidationError(
+        Array.isArray(v) ? `${name}[${i}] is not a number; got a nested array (${name} must be 1-D).` : `${name}[${i}] is not a number; got ${describeValue(v)}.`,
+      );
     }
     checkValue(v, opts.allowNaN ?? false, name, i);
     out[i] = v;
@@ -85,7 +91,7 @@ export function toLabels<L extends Label>(y: ReadonlyArray<L> | ArrayLike<number
   for (let i = 0; i < y.length; i++) {
     const v = (y as ArrayLike<unknown>)[i];
     const k = typeof v;
-    if (k !== "string" && k !== "number") throw new ValidationError(`${name}[${i}] must be a string or number label.`);
+    if (k !== "string" && k !== "number") throw new ValidationError(`${name}[${i}] must be a string or number label; got ${describeValue(v)}.`);
     if (k === "number" && !Number.isFinite(v as number)) throw new ValidationError(`${name}[${i}] is ${String(v)}; labels must be finite.`);
     if (kind === undefined) kind = k;
     else if (kind !== k) throw new ValidationError(`${name} mixes string and number labels (index ${i}).`);

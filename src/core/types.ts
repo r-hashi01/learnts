@@ -27,6 +27,6 @@ export type Label = string | number;
 /** Something detected during `fit` that did not stop it but that the caller should know about. */
 export interface FitWarning {
   /** Stable, machine-readable code. */
-  readonly code: "convergence" | "rank-deficient" | "ill-conditioned" | "constant-feature" | (string & {});
+  readonly code: "convergence" | "rank-deficient" | "ill-conditioned" | "constant-feature" | "separation" | (string & {});
   readonly message: string;
 }
