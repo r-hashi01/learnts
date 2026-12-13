@@ -25,14 +25,14 @@
       }
     },
     "0.2.0": {
-      "content_sha256": "022d0f5c8e40a811f3c936f0959803c86685a2ab7cc18348f7cd1980b612ecc4",
+      "content_sha256": "804142e3c5ecbc9dc6f14ddb0f7eb21d465d87c4d44afdbbaee57b701d7b8d8f",
       "files": 144,
-      "judged_commit": "2a3e4c6ce7c12d20e7f28903a536a51c58a22a35ad6aa2b6f90d2a73a6f5b96c",
-      "judgment": "inspected (pass): package contents, release workflow and numerical results at 2a3e4c6",
+      "judged_commit": "04a4ac5f6e90ee38edb4b5d0558549dbb8134a7208bc17bc303cae916d9128b8",
+      "judgment": "inspected (pass): package contents, release workflow and numerical results at 04a4ac5",
       "tarball": {
-        "shasum": "baa2b07171420d8afed46cf06496b912c6ceb4a2",
-        "size": 142114,
-        "integrity": "sha512-V9YvBFVrZXQiSXmsxUgj8R8nTt9ZGzLudeDsPHn4o232YtzRuCu9S3qoRe8ofW9P35wVmUTKqxiJVYiGa/K5IQ=="
+        "shasum": "b9d68d88d828005edb1d156a2d17b06668feae8c",
+        "size": 150661,
+        "integrity": "sha512-iFLddJQoCDkae2/jXZP20ymf80a1H0KgEl/isjEgxqI2HUzGZi+5KeuDJjtufucQMGyg6fU9ysWTRkJ8f6rS0g=="
       }
     }
   }
