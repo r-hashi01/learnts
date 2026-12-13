@@ -1,4 +1,4 @@
-import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue, checkArgCount, optionsObjectHint } from "../core/errors.js";
 import { checkSameLength, toDense, toLabels, uniqueLabels } from "../core/matrix.js";
 import type { Label, MatrixLike, VectorLike } from "../core/types.js";
 import { RandomState } from "./_mt19937.js";
@@ -152,6 +152,7 @@ function stratifiedIndices(labels: Label[], nTrain: number, nTest: number, rng: 
  * is seeded from `Math.random()` and is not reproducible.
  */
 export function trainTestSplitIndices(nSamples: number, options: TrainTestSplitOptions = {}): SplitIndices {
+  checkArgCount(arguments.length, 2, "trainTestSplitIndices(nSamples, options)", optionsObjectHint("trainTestSplitIndices(nSamples, { testSize: 0.25, randomState: 0 })"));
   checkOptions(options, "trainTestSplitIndices", SPLIT_OPTIONS);
   if (typeof nSamples !== "number" || !Number.isInteger(nSamples) || nSamples < 0) {
     throw new ValidationError(`nSamples must be a non-negative integer; got ${describeValue(nSamples)}.`);
@@ -177,6 +178,11 @@ export function trainTestSplitIndices(nSamples: number, options: TrainTestSplitO
   const perm = rng.permutation(nSamples);
   return { test: perm.slice(0, nTest), train: perm.slice(nTest, nTest + nTrain) };
 }
+
+/** Message for a third array passed to trainTestSplit, as to scikit-learn's `train_test_split(*arrays)`. */
+const MORE_ARRAYS_HINT =
+  "trainTestSplit splits one X and one y (scikit-learn's train_test_split takes any number of arrays); to split more arrays the same way, " +
+  "call trainTestSplitIndices(nSamples, options) and index every array with the returned train and test indices.";
 
 /** Result of {@link trainTestSplit}: sklearn's `X_train, X_test, y_train, y_test`, as new arrays. */
 export interface XYSplit<Y> {
@@ -204,6 +210,10 @@ export function trainTestSplit<L extends Label>(X: MatrixLike, y: ReadonlyArray<
  */
 export function trainTestSplit(X: MatrixLike, y: VectorLike, options?: TrainTestSplitOptions): XYSplit<number>;
 export function trainTestSplit(X: MatrixLike, y: ReadonlyArray<Label> | VectorLike, options: TrainTestSplitOptions = {}): XYSplit<Label> {
+  checkArgCount(arguments.length, 3, "trainTestSplit(X, y, options)", `${MORE_ARRAYS_HINT} ${optionsObjectHint("trainTestSplit(X, y, { testSize: 0.25, randomState: 0 })")}`);
+  if (Array.isArray(options) || ArrayBuffer.isView(options)) {
+    throw new ValidationError(`options must be an object, got an array. ${MORE_ARRAYS_HINT}`);
+  }
   checkOptions(options, "trainTestSplit", SPLIT_OPTIONS);
   const M = toDense(X, "X", { allowNaN: true, minRows: 0 });
   const yy = toLabels<Label>(y, "y");

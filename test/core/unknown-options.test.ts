@@ -1,4 +1,4 @@
-// Criterion U1 (0.2.0): every public constructor and every public function that takes an options object
+// Every public constructor and every public function that takes an options object
 // rejects keys it does not know with a ValidationError naming the key and the entry point. A scikit-learn
 // spelling gets a "did you mean" with the learnts name; a scikit-learn option learnts lacks is called out
 // as unsupported; anything else lists the accepted keys. This holds for plain JS and for TS callers that
@@ -102,7 +102,7 @@ const entries: readonly Entry[] = [
   },
 ];
 
-describe("unknown option keys (criterion U1)", () => {
+describe("unknown option keys", () => {
   it("covers all 14 public entry points that take options", () => {
     expect(entries.map((e) => e.name).sort()).toEqual([
       "LinearRegression", "LogisticRegression", "MinMaxScaler", "Ridge", "StandardScaler",
@@ -153,10 +153,36 @@ describe("unknown option keys (criterion U1)", () => {
     expect(() => precisionScore([0, 0, 1, 1], [0, 1, 1, 1], p)).toThrow(/did you mean "posLabel"/);
   });
 
-  it("inherited and symbol keys are not options and are ignored", () => {
-    const proto = { random_state: 0 };
-    const o = Object.create(proto) as TrainTestSplitOptions;
-    expect(() => trainTestSplitIndices(10, o)).not.toThrow();
+  it("an inherited key is treated like an own key: accepted keys are used, unknown keys are rejected", () => {
+    // Accepted options are read through the prototype chain, so an unknown inherited key must not be ignored.
+    const inherited = Object.create({ testSize: 0.5, randomState: 0 }) as TrainTestSplitOptions;
+    expect(trainTestSplitIndices(10, inherited)).toEqual(trainTestSplitIndices(10, { testSize: 0.5, randomState: 0 }));
+    expect(() => trainTestSplitIndices(10, Object.create({ testSize: 0.5, random_state: 0 }) as TrainTestSplitOptions)).toThrow(
+      'Unknown option "random_state" (inherited through the prototype chain) for trainTestSplitIndices. learnts uses camelCase names: did you mean "randomState"?',
+    );
+    for (const e of entries) {
+      const [key, fragment] = e.bad[0]!;
+      for (const o of [Object.create({ [key]: 1 }), Object.create({ ...e.full, [key]: undefined }), Object.create(Object.create({ [key]: 1 }))]) {
+        let err: unknown;
+        try { e.call(o); } catch (x) { err = x; }
+        expect(err, `${e.name} ${key}`).toBeInstanceOf(ValidationError);
+        expect((err as Error).message).toContain(`Unknown option ${JSON.stringify(key)} (inherited through the prototype chain) for ${e.name}.`);
+        expect((err as Error).message).toContain(fragment);
+      }
+      expect(() => e.call(Object.create(e.full)), e.name).not.toThrow();
+    }
+  });
+
+  it("an unfitted model can be passed as params (its methods are not enumerable keys)", () => {
+    expect(new LogisticRegression(new LogisticRegression({ C: 2, maxIter: 7 })).maxIter).toBe(7);
+    expect(new Ridge(new Ridge({ alpha: 3 })).alpha).toBe(3);
+    expect(new LinearRegression(new LinearRegression({ fitIntercept: false })).fitIntercept).toBe(false);
+    expect(new StandardScaler(new StandardScaler({ withStd: false })).withStd).toBe(false);
+    expect(new MinMaxScaler(new MinMaxScaler({ clip: true })).clip).toBe(true);
+  });
+
+  it("symbol keys and non-enumerable keys are not options and are ignored", () => {
     expect(() => new Ridge({ [Symbol("tag")]: 1 } as RidgeParams)).not.toThrow();
+    expect(() => new Ridge(Object.defineProperty({}, "tag", { value: 1, enumerable: false }) as RidgeParams)).not.toThrow();
   });
 });

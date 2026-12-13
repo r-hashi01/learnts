@@ -1,4 +1,4 @@
-import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue, checkArgCount, onlyXHint, paramsObjectHint } from "../core/errors.js";
 import { toDense } from "../core/matrix.js";
 import type { MatrixLike } from "../core/types.js";
 import { TEN_EPS, checkFeatures, rowsOf } from "./_common.js";
@@ -28,6 +28,7 @@ export class MinMaxScaler {
   /** Clip transformed values to featureRange (sklearn `clip`). Default false. */
   readonly clip: boolean;
   constructor(params: MinMaxScalerParams = {}) {
+    checkArgCount(arguments.length, 1, "new MinMaxScaler(params)", paramsObjectHint("new MinMaxScaler({ featureRange: [-1, 1] })"));
     checkOptions(params, "MinMaxScaler", ["featureRange", "clip"], { copy: "learnts never modifies its inputs; every call already works on a copy." }, "params");
     const fr = withDefault<readonly [number, number]>(params.featureRange, [0, 1], "featureRange");
     if (!Array.isArray(fr) || fr.length !== 2 || typeof fr[0] !== "number" || typeof fr[1] !== "number" || !Number.isFinite(fr[0]) || !Number.isFinite(fr[1])) {
@@ -49,6 +50,7 @@ export class MinMaxScaler {
    * (sklearn `fit`). Returns a new {@link FittedMinMaxScaler}; this object is not changed.
    */
   fit(X: MatrixLike): FittedMinMaxScaler {
+    checkArgCount(arguments.length, 1, "MinMaxScaler.fit(X)", "fit takes only X: a scaler does not use y (scikit-learn accepts it and ignores it), and sampleWeight is not supported in learnts 0.2.");
     const { rows: n, cols: p, data } = toDense(X, "X", { allowNaN: true });
     const dataMin = new Array<number>(p).fill(Number.NaN);
     const dataMax = new Array<number>(p).fill(Number.NaN);
@@ -83,6 +85,7 @@ export class MinMaxScaler {
   }
   /** `fit(X)` then `transform(X)` (sklearn `fit_transform`). Returns the fitted model and the transformed rows (nSamples, nFeatures). */
   fitTransform(X: MatrixLike): { readonly model: FittedMinMaxScaler; readonly transformed: number[][] } {
+    checkArgCount(arguments.length, 1, "MinMaxScaler.fitTransform(X)", "fitTransform takes only X: a scaler does not use y (scikit-learn accepts it and ignores it), and sampleWeight is not supported in learnts 0.2.");
     const model = this.fit(X);
     return { model, transformed: model.transform(X) };
   }
@@ -117,6 +120,7 @@ export class FittedMinMaxScaler {
   }
   /** x * scale + min per feature, then clipped to featureRange when `clip` is set. NaN stays NaN. */
   transform(X: MatrixLike): number[][] {
+    checkArgCount(arguments.length, 1, "FittedMinMaxScaler.transform(X)", onlyXHint("transform") + " learnts never modifies its inputs, so there is no copy argument.");
     const { rows, cols, data } = checkFeatures(X, this.nFeaturesIn, "MinMaxScaler");
     const [lo, hi] = this.featureRange;
     for (let k = 0; k < data.length; k++) {
@@ -134,6 +138,7 @@ export class FittedMinMaxScaler {
   }
   /** (x - min) / scale per feature. NaN stays NaN. No clipping. */
   inverseTransform(X: MatrixLike): number[][] {
+    checkArgCount(arguments.length, 1, "FittedMinMaxScaler.inverseTransform(X)", onlyXHint("inverseTransform") + " learnts never modifies its inputs, so there is no copy argument.");
     const { rows, cols, data } = checkFeatures(X, this.nFeaturesIn, "MinMaxScaler");
     const [lo, hi] = this.featureRange;
     for (let k = 0; k < data.length; k++) {

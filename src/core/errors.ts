@@ -64,6 +64,36 @@ export function describeValue(v: unknown): string {
   }
 }
 
+/**
+ * Reject positional arguments beyond the `max` that a public method or function declares. JavaScript
+ * drops extra arguments silently, so a scikit-learn call such as `model.score(X, y, sampleWeight)`
+ * would return the unweighted value. Pass `arguments.length` as `count`: an extra argument is
+ * rejected even when its value is `undefined`, the same way an unknown option key is rejected even
+ * when its value is `undefined` (a call that forwards an optional `sampleWeight` should fail on the
+ * first run, not only once a weight is actually passed). `call` shows the accepted arguments, e.g.
+ * `"LinearRegression.fit(X, y)"`; `hint` says what to do instead.
+ */
+export function checkArgCount(count: number, max: number, call: string, hint: string): void {
+  if (count <= max) return;
+  const most = max === 1 ? "1 argument" : `${max} arguments`;
+  throw new ValidationError(`${call} accepts at most ${most}, got ${count}. ${hint}`);
+}
+
+/** Hint for an extra argument to a method that takes only `X` (predict, transform, ...). */
+export function onlyXHint(method: string): string {
+  return `${method} takes only X; any other input (sample weights, a copy flag, ...) is not supported, and an extra argument would be ignored.`;
+}
+
+/** Hint for an extra argument to a function whose options all go into one object. */
+export function optionsObjectHint(example: string): string {
+  return `Pass every option as a key of the options object, e.g. ${example}.`;
+}
+
+/** Hint for an extra argument to a constructor. */
+export function paramsObjectHint(example: string): string {
+  return `Pass every hyperparameter as a key of the one params object, e.g. ${example}.`;
+}
+
 /** Lower-case and drop `_` / `-`, so `random_state`, `RandomState` and `randomState` compare equal. */
 function normalizeKey(k: string): string {
   return k.replace(/[_-]/g, "").toLowerCase();
@@ -71,8 +101,10 @@ function normalizeKey(k: string): string {
 
 /**
  * Check an options / hyperparameter object at a public entry point: `undefined` is fine, `null` or a
- * non-object is rejected (see {@link checkOptionsObject}), and so is any own key that the entry point
- * does not accept. Unknown keys used to be ignored silently, so a scikit-learn spelling such as
+ * non-object is rejected (see {@link checkOptionsObject}), and so is any enumerable key that the entry
+ * point does not accept, own or inherited (an accepted key is read through the prototype chain, so an
+ * unknown inherited key is checked too instead of being ignored; class methods are not enumerable, so
+ * an unfitted model can still be passed as params). Unknown keys used to be ignored silently, so a scikit-learn spelling such as
  * `random_state` ran with the default instead. The message names the key and `who`, and then:
  * - suggests the accepted key with the same letters (`random_state` -> `randomState`, `c` -> `C`);
  * - or, for a scikit-learn option learnts does not have (`unsupported`, keyed by the normalized
@@ -89,11 +121,12 @@ export function checkOptions(
   checkOptionsObject(value, name);
   if (value === undefined) return;
   const allowed = new Set(accepted);
-  for (const key of Object.keys(value as object)) {
+  for (const key in value as object) {
     if (allowed.has(key)) continue;
     const norm = normalizeKey(key);
     const match = accepted.find((a) => normalizeKey(a) === norm);
-    const head = `Unknown option ${JSON.stringify(key)} for ${who}.`;
+    const inherited = Object.prototype.hasOwnProperty.call(value, key) ? "" : " (inherited through the prototype chain)";
+    const head = `Unknown option ${JSON.stringify(key)}${inherited} for ${who}.`;
     if (match !== undefined) {
       const hint = /[_-]/.test(key) ? " learnts uses camelCase names:" : "";
       throw new ValidationError(`${head}${hint} did you mean ${JSON.stringify(match)}?`);

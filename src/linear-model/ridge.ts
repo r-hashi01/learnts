@@ -1,4 +1,4 @@
-import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue, checkArgCount, onlyXHint, paramsObjectHint } from "../core/errors.js";
 import { checkSameLength, toDense, toVector } from "../core/matrix.js";
 import type { FitWarning, MatrixLike, VectorLike } from "../core/types.js";
 import { fitRidge } from "../internal/solvers.js";
@@ -20,6 +20,7 @@ export class Ridge {
   /** Whether an intercept is fitted (sklearn `fit_intercept`). Default true. */
   readonly fitIntercept: boolean;
   constructor(params: RidgeParams = {}) {
+    checkArgCount(arguments.length, 1, "new Ridge(params)", paramsObjectHint("new Ridge({ alpha: 0.5 })"));
     checkOptions(params, "Ridge", ["alpha", "fitIntercept"], {
       copyx: "learnts never modifies its inputs; every call already works on a copy.",
       solver: "Ridge always uses its own direct solver (there is no solver choice).",
@@ -38,6 +39,7 @@ export class Ridge {
   }
   /** `X`: (nSamples, nFeatures), finite. `y`: length nSamples, finite. */
   fit(X: MatrixLike, y: VectorLike): FittedRidge {
+    checkArgCount(arguments.length, 2, "Ridge.fit(X, y)", "fit takes no sampleWeight in learnts 0.2 (scikit-learn: fit(X, y, sample_weight)), so weighted fitting is not available; hyperparameters go to the constructor, e.g. new Ridge({ alpha: 0.5 }).");
     const M = toDense(X, "X");
     const yv = toVector(y, "y");
     checkSameLength({ length: M.rows }, yv, "X", "y");
@@ -70,10 +72,12 @@ export class FittedRidge {
   }
   /** X @ coef + intercept. Throws ValidationError when X does not have nFeaturesIn columns. */
   predict(X: MatrixLike): number[] {
+    checkArgCount(arguments.length, 1, "FittedRidge.predict(X)", onlyXHint("predict"));
     return Array.from(linearScores(checkPredictX(X, this.nFeaturesIn, "Ridge"), this.coef, this.intercept));
   }
   /** R^2 on (X, y) (sklearn `score`). */
   score(X: MatrixLike, y: VectorLike): number {
+    checkArgCount(arguments.length, 2, "FittedRidge.score(X, y)", "score takes no sampleWeight in learnts 0.2; for a weighted score use r2Score(y, fitted.predict(X), { sampleWeight }).");
     return r2Score(y, this.predict(X));
   }
 }

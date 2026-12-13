@@ -1,4 +1,4 @@
-import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue, checkArgCount, optionsObjectHint } from "../core/errors.js";
 import { checkSameLength, toVector, uniqueLabels } from "../core/matrix.js";
 import type { Label, VectorLike } from "../core/types.js";
 import { checkLabelsOption, checkSameLabelKind, toClassLabels } from "./_labels.js";
@@ -56,6 +56,7 @@ export interface AccuracyOptions {
  * and 0 with `normalize: false`.
  */
 export function accuracyScore<L extends Label>(yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options: AccuracyOptions = {}): number {
+  checkArgCount(arguments.length, 3, "accuracyScore(yTrue, yPred, options)", optionsObjectHint("accuracyScore(yTrue, yPred, { normalize: false, sampleWeight })"));
   checkOptions(options, "accuracyScore", ["normalize", "sampleWeight"]);
   const normalize = withDefault(options.normalize, true, "normalize");
   if (typeof normalize !== "boolean") throw new ValidationError(`normalize must be a boolean; got ${describeValue(normalize)}.`);
@@ -213,6 +214,7 @@ function prf<L extends Label>(
 export function precisionScore<L extends Label, A extends Average | null | undefined = "binary">(
   yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options?: PrfOptions<L> & { readonly average?: A | undefined },
 ): PrfResult<A> {
+  checkArgCount(arguments.length, 3, "precisionScore(yTrue, yPred, options)", optionsObjectHint("precisionScore(yTrue, yPred, { average: \"macro\", sampleWeight })"));
   return prf("precision", yTrue, yPred, options) as PrfResult<A>;
 }
 
@@ -220,6 +222,7 @@ export function precisionScore<L extends Label, A extends Average | null | undef
 export function recallScore<L extends Label, A extends Average | null | undefined = "binary">(
   yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options?: PrfOptions<L> & { readonly average?: A | undefined },
 ): PrfResult<A> {
+  checkArgCount(arguments.length, 3, "recallScore(yTrue, yPred, options)", optionsObjectHint("recallScore(yTrue, yPred, { average: \"macro\", sampleWeight })"));
   return prf("recall", yTrue, yPred, options) as PrfResult<A>;
 }
 
@@ -227,6 +230,7 @@ export function recallScore<L extends Label, A extends Average | null | undefine
 export function f1Score<L extends Label, A extends Average | null | undefined = "binary">(
   yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options?: PrfOptions<L> & { readonly average?: A | undefined },
 ): PrfResult<A> {
+  checkArgCount(arguments.length, 3, "f1Score(yTrue, yPred, options)", optionsObjectHint("f1Score(yTrue, yPred, { average: \"macro\", sampleWeight })"));
   return prf("f1", yTrue, yPred, options) as PrfResult<A>;
 }
 
@@ -254,6 +258,7 @@ function nanToNum(v: number): number {
 
 /** Rows are true labels, columns are predicted labels, both in `labels` order (sklearn `confusion_matrix`). */
 export function confusionMatrix<L extends Label>(yTrue: LabelsLike<L>, yPred: LabelsLike<L>, options: ConfusionMatrixOptions<L> = {}): number[][] {
+  checkArgCount(arguments.length, 3, "confusionMatrix(yTrue, yPred, options)", optionsObjectHint("confusionMatrix(yTrue, yPred, { labels: [1, 0], normalize: \"true\" })"));
   checkOptions(options, "confusionMatrix", ["labels", "sampleWeight", "normalize"]);
   const normalize = options.normalize;
   if (normalize !== undefined && normalize !== "true" && normalize !== "pred" && normalize !== "all") {

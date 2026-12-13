@@ -1,4 +1,4 @@
-import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue, checkArgCount, onlyXHint, paramsObjectHint } from "../core/errors.js";
 import { checkSameLength, toDense, uniqueLabels } from "../core/matrix.js";
 import type { FitWarning, Label, MatrixLike } from "../core/types.js";
 import { fitLogistic } from "../internal/solvers.js";
@@ -59,6 +59,7 @@ export class LogisticRegression {
   /** Gradient tolerance (sklearn `tol`), >= 0. Default 1e-4. Does not stop the solver early; see `LogisticRegressionParams.tol`. */
   readonly tol: number;
   constructor(params: LogisticRegressionParams = {}) {
+    checkArgCount(arguments.length, 1, "new LogisticRegression(params)", paramsObjectHint("new LogisticRegression({ C: 0.5, maxIter: 200 })"));
     checkOptions(params, "LogisticRegression", ["penalty", "C", "fitIntercept", "maxIter", "tol"], LOGISTIC_UNSUPPORTED, "params");
     if ((params.penalty as unknown) === null) {
       throw new ValidationError('penalty must not be null; use "none" for no penalty (sklearn penalty=None), or omit it for "l2".');
@@ -85,6 +86,7 @@ export class LogisticRegression {
   /** Fit on numeric labels given as any numeric array (e.g. `Float64Array`); `predict` returns numbers. */
   fit(X: MatrixLike, y: ArrayLike<number>): FittedLogisticRegression<number>;
   fit(X: MatrixLike, y: ReadonlyArray<Label> | ArrayLike<number>): FittedLogisticRegression<Label> {
+    checkArgCount(arguments.length, 2, "LogisticRegression.fit(X, y)", "fit takes no sampleWeight in learnts 0.2 (scikit-learn: fit(X, y, sample_weight)), so weighted fitting is not available; hyperparameters go to the constructor, e.g. new LogisticRegression({ C: 0.5, maxIter: 200 }).");
     const M = toDense(X, "X");
     const labels = toClassLabels<Label>(y, "y");
     checkSameLength({ length: M.rows }, labels, "X", "y");
@@ -160,6 +162,7 @@ export class FittedLogisticRegression<L extends Label> {
    * (sklearn `decision_function`).
    */
   decisionFunction(X: MatrixLike): number[] | number[][] {
+    checkArgCount(arguments.length, 1, "FittedLogisticRegression.decisionFunction(X)", onlyXHint("decisionFunction"));
     const { s, n } = this.scores(X);
     if (s.length === 1) return Array.from(s[0]!);
     return Array.from({ length: n }, (_, i) => s.map((col) => col[i]!));
@@ -167,6 +170,7 @@ export class FittedLogisticRegression<L extends Label> {
 
   /** Class probabilities; columns follow `classes`. Binary: [1 - p, p] with p = 1 / (1 + exp(-d)); otherwise softmax. */
   predictProba(X: MatrixLike): number[][] {
+    checkArgCount(arguments.length, 1, "FittedLogisticRegression.predictProba(X)", onlyXHint("predictProba"));
     const { s, n } = this.scores(X);
     const out: number[][] = new Array(n);
     if (s.length === 1) {
@@ -191,11 +195,13 @@ export class FittedLogisticRegression<L extends Label> {
 
   /** log(predictProba(X)), as sklearn (entries can be -Infinity when a probability underflows to 0). */
   predictLogProba(X: MatrixLike): number[][] {
+    checkArgCount(arguments.length, 1, "FittedLogisticRegression.predictLogProba(X)", onlyXHint("predictLogProba"));
     return this.predictProba(X).map((r) => r.map(Math.log));
   }
 
   /** Binary: `classes[1]` where the decision is > 0, else `classes[0]`. Otherwise the first class with the highest score. */
   predict(X: MatrixLike): L[] {
+    checkArgCount(arguments.length, 1, "FittedLogisticRegression.predict(X)", onlyXHint("predict"));
     const { s, n } = this.scores(X);
     const out: L[] = new Array(n);
     if (s.length === 1) {
@@ -212,6 +218,7 @@ export class FittedLogisticRegression<L extends Label> {
 
   /** Mean accuracy on (X, y) (sklearn `score`). */
   score(X: MatrixLike, y: ReadonlyArray<L> | (L extends number ? ArrayLike<number> : never)): number {
+    checkArgCount(arguments.length, 2, "FittedLogisticRegression.score(X, y)", "score takes no sampleWeight in learnts 0.2; for a weighted score use accuracyScore(y, fitted.predict(X), { sampleWeight }).");
     return accuracyScore<Label>(y as ReadonlyArray<Label>, this.predict(X));
   }
 }

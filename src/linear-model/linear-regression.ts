@@ -1,4 +1,4 @@
-import { withDefault, checkOptions } from "../core/errors.js";
+import { withDefault, checkOptions, checkArgCount, onlyXHint, paramsObjectHint } from "../core/errors.js";
 import { checkSameLength, toDense, toVector } from "../core/matrix.js";
 import type { FitWarning, MatrixLike, VectorLike } from "../core/types.js";
 import { fitLeastSquares } from "../internal/solvers.js";
@@ -20,6 +20,7 @@ export class LinearRegression {
   /** Whether an intercept is fitted (sklearn `fit_intercept`). Default true. */
   readonly fitIntercept: boolean;
   constructor(params: LinearRegressionParams = {}) {
+    checkArgCount(arguments.length, 1, "new LinearRegression(params)", paramsObjectHint("new LinearRegression({ fitIntercept: false })"));
     checkOptions(params, "LinearRegression", ["fitIntercept"], {
       copyx: "learnts never modifies its inputs; every call already works on a copy.",
       njobs: "learnts runs single-threaded and has no parallelism option.",
@@ -30,6 +31,7 @@ export class LinearRegression {
   }
   /** `X`: (nSamples, nFeatures), finite. `y`: length nSamples, finite. */
   fit(X: MatrixLike, y: VectorLike): FittedLinearRegression {
+    checkArgCount(arguments.length, 2, "LinearRegression.fit(X, y)", "fit takes no sampleWeight in learnts 0.2 (scikit-learn: fit(X, y, sample_weight)), so weighted fitting is not available; hyperparameters go to the constructor, e.g. new LinearRegression({ fitIntercept: false }).");
     const M = toDense(X, "X");
     const yv = toVector(y, "y");
     checkSameLength({ length: M.rows }, yv, "X", "y");
@@ -67,10 +69,12 @@ export class FittedLinearRegression {
   }
   /** X @ coef + intercept. Throws ValidationError when X does not have nFeaturesIn columns. */
   predict(X: MatrixLike): number[] {
+    checkArgCount(arguments.length, 1, "FittedLinearRegression.predict(X)", onlyXHint("predict"));
     return Array.from(linearScores(checkPredictX(X, this.nFeaturesIn, "LinearRegression"), this.coef, this.intercept));
   }
   /** Coefficient of determination R^2 on (X, y) (sklearn `score`, i.e. `r2Score(y, predict(X))`). */
   score(X: MatrixLike, y: VectorLike): number {
+    checkArgCount(arguments.length, 2, "FittedLinearRegression.score(X, y)", "score takes no sampleWeight in learnts 0.2; for a weighted score use r2Score(y, fitted.predict(X), { sampleWeight }).");
     return r2Score(y, this.predict(X));
   }
 }

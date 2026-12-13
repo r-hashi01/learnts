@@ -1,4 +1,4 @@
-import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue, checkArgCount, optionsObjectHint } from "../core/errors.js";
 import { checkSameLength, toVector } from "../core/matrix.js";
 import type { VectorLike } from "../core/types.js";
 import { ldexp, pairwiseSum, rescaleExponent, scaleByPow2, weightedMean } from "./_numeric.js";
@@ -45,6 +45,7 @@ function zeroWeights(): never {
  * MSE itself exceeds the double range (sklearn also returns Infinity when only the sum overflows).
  */
 export function meanSquaredError(yTrue: VectorLike, yPred: VectorLike, options: RegressionMetricOptions = {}): number {
+  checkArgCount(arguments.length, 3, "meanSquaredError(yTrue, yPred, options)", optionsObjectHint("meanSquaredError(yTrue, yPred, { sampleWeight })"));
   checkOptions(options, "meanSquaredError", ["sampleWeight"], {
     squared: "scikit-learn removed it in 1.6; for the root mean squared error use Math.sqrt(meanSquaredError(yTrue, yPred)).",
     multioutput: "only single-output targets (1-D yTrue and yPred) are supported.",
@@ -77,6 +78,7 @@ export interface R2ScoreOptions extends RegressionMetricOptions {
  *   returns the same value as for the unscaled data.
  */
 export function r2Score(yTrue: VectorLike, yPred: VectorLike, options: R2ScoreOptions = {}): number {
+  checkArgCount(arguments.length, 3, "r2Score(yTrue, yPred, options)", optionsObjectHint("r2Score(yTrue, yPred, { sampleWeight, forceFinite: false })"));
   checkOptions(options, "r2Score", ["sampleWeight", "forceFinite"], { multioutput: "only single-output targets (1-D yTrue and yPred) are supported." });
   const forceFinite = withDefault(options.forceFinite, true, "forceFinite");
   if (typeof forceFinite !== "boolean") throw new ValidationError(`forceFinite must be a boolean; got ${describeValue(forceFinite)}.`);

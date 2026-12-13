@@ -1,4 +1,4 @@
-import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue, checkArgCount, onlyXHint, paramsObjectHint } from "../core/errors.js";
 import { toDense } from "../core/matrix.js";
 import type { MatrixLike } from "../core/types.js";
 import { columnSums, ldexp } from "../metrics/_numeric.js";
@@ -27,6 +27,7 @@ export class StandardScaler {
   /** Divide each feature by its standard deviation (sklearn `with_std`). Default true. */
   readonly withStd: boolean;
   constructor(params: StandardScalerParams = {}) {
+    checkArgCount(arguments.length, 1, "new StandardScaler(params)", paramsObjectHint("new StandardScaler({ withMean: false })"));
     checkOptions(params, "StandardScaler", ["withMean", "withStd"], { copy: "learnts never modifies its inputs; every call already works on a copy." }, "params");
     this.withMean = withDefault(params.withMean, true, "withMean");
     this.withStd = withDefault(params.withStd, true, "withStd");
@@ -39,6 +40,7 @@ export class StandardScaler {
    * NaN (sklearn `fit`). Returns a new {@link FittedStandardScaler}; this object is not changed.
    */
   fit(X: MatrixLike): FittedStandardScaler {
+    checkArgCount(arguments.length, 1, "StandardScaler.fit(X)", "fit takes only X: a scaler does not use y (scikit-learn accepts it and ignores it), and sampleWeight is not supported in learnts 0.2.");
     const M = toDense(X, "X", { allowNaN: true });
     const { rows: n, cols: p, data } = M;
     let hasNaN = false;
@@ -94,6 +96,7 @@ export class StandardScaler {
   }
   /** `fit(X)` then `transform(X)` (sklearn `fit_transform`). Returns the fitted model and the transformed rows (nSamples, nFeatures). */
   fitTransform(X: MatrixLike): { readonly model: FittedStandardScaler; readonly transformed: number[][] } {
+    checkArgCount(arguments.length, 1, "StandardScaler.fitTransform(X)", "fitTransform takes only X: a scaler does not use y (scikit-learn accepts it and ignores it), and sampleWeight is not supported in learnts 0.2.");
     const model = this.fit(X);
     return { model, transformed: model.transform(X) };
   }
@@ -134,6 +137,7 @@ export class FittedStandardScaler {
   }
   /** (x - mean) / scale per feature; NaN stays NaN. */
   transform(X: MatrixLike): number[][] {
+    checkArgCount(arguments.length, 1, "FittedStandardScaler.transform(X)", onlyXHint("transform") + " learnts never modifies its inputs, so there is no copy argument.");
     const M = checkFeatures(X, this.nFeaturesIn, "StandardScaler");
     const { rows, cols, data } = M;
     for (let k = 0; k < data.length; k++) {
@@ -152,6 +156,7 @@ export class FittedStandardScaler {
   }
   /** x * scale + mean per feature; NaN stays NaN. */
   inverseTransform(X: MatrixLike): number[][] {
+    checkArgCount(arguments.length, 1, "FittedStandardScaler.inverseTransform(X)", onlyXHint("inverseTransform") + " learnts never modifies its inputs, so there is no copy argument.");
     const M = checkFeatures(X, this.nFeaturesIn, "StandardScaler");
     const { rows, cols, data } = M;
     for (let k = 0; k < data.length; k++) {
