@@ -1,4 +1,4 @@
-// Error-message fixes of 0.1.3: criterion U2 (1-D X) and ux.md U7 (show the type of a non-number).
+// Error-message fixes of 0.1.3: 1-D X shows how to pass one sample, and a non-number is described with its type.
 import { describe, expect, it } from "vitest";
 import {
   LinearRegression, LogisticRegression, MinMaxScaler, Ridge, StandardScaler, ValidationError, accuracyScore, r2Score,
@@ -28,7 +28,7 @@ describe("1-D X (criterion U2)", () => {
   });
 });
 
-describe("values of the wrong type are described with their type (ux.md U7)", () => {
+describe("values of the wrong type are described with their type", () => {
   it("describeValue", () => {
     expect(describeValue("1")).toBe('"1" (a string)');
     expect(describeValue(1)).toBe("1");

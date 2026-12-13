@@ -1,4 +1,4 @@
-// user.md finding 1 (0.1.3): r2Score and the linear models' score() returned 1 or NaN, or lost digits,
+// External review (0.1.3): r2Score and the linear models' score() returned 1 or NaN, or lost digits,
 // for targets near 1e-160 / 1e154 and beyond, because the squares under- or overflow. R^2 does not depend
 // on the scale of the targets or of the weights, so learnts now returns the same value at every scale
 // (an intended difference from sklearn 1.6.1, which returns 1.0 / nan there). The same hole in the
@@ -122,7 +122,7 @@ describe("helpers", () => {
     expect(rescaleExponent([1e300])).toBe(996);
     expect(rescaleExponent([5e-324])).toBe(-1074);
   });
-  it("ldexp terminates for infinite or NaN exponents (code.md F6)", () => {
+  it("ldexp terminates for infinite or NaN exponents", () => {
     expect(ldexp(1, Infinity)).toBe(Infinity);
     expect(ldexp(1, -Infinity)).toBe(0);
     expect(ldexp(1, Number.NaN)).toBeNaN();
