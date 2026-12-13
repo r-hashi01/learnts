@@ -10,6 +10,8 @@
 //        node scripts/release/verify-published.mjs @r-hashi01/learnts 0.1.2 sha512-... true \
 //          --repo r-hashi01/learnts --commit "$(git rev-parse 'v0.1.2^{commit}')" --ref refs/tags/v0.1.2 \
 //          --workflow .github/workflows/release.yml
+//   From 0.1.3 a version is staged by the push of its merge commit to main: --ref refs/heads/main and
+//   --commit the commit of v<version> (RELEASING.md, "Releasing a version", step 6).
 //
 // With provenance=true the SLSA provenance statement is fetched from dist.attestations.url and its
 // subject must be this tarball's sha512; each --repo/--commit/--ref/--workflow given must equal the

@@ -1,0 +1,28 @@
+{
+  "$comment": "Inspected values: what the inspectors judged PASS, one entry per version. The release workflow stages a version only if the content sha256 (sha256 of the uncompressed tar, gzip -dc <tgz> | shasum -a 256) and the file count of the tarball it packed are the ones here. A release pull request adds its version's entry. An entry with \"withdrawn\" (a reason) records a version that will never be public. Not part of the npm package. See RELEASING.md, \"Inspected values\".",
+  "package": "@r-hashi01/learnts",
+  "versions": {
+    "0.1.1": {
+      "content_sha256": "dd0750a25dbeca2944b5c60da02bd56d50e136e7d819293141acdf5a4debb32d",
+      "files": 144,
+      "judged_commit": "a26917ab6b5f630a0b4d9c85413f98213ac4fb45692a6f062a6da3a8f5db3850",
+      "judgment": "release-inspection judgments/002-learnts-a26917a.md; numerical-software-inspection case-001.md (0.1.1 tarball)",
+      "tarball": {
+        "shasum": "18ee4d5a7d5e7ff8879d1d2fd066b2ed734417bb",
+        "size": 108544,
+        "integrity": "sha512-T7XJIvtoYeOQgYlaejqLI/tAtWxkzcbO5VrNGvvgNR7c1eAOAPGEzmA/7uswrk6qQCMx6vEamNOLJH981gaR0A=="
+      }
+    },
+    "0.1.2": {
+      "content_sha256": "534fb22f44391ce57599403e5eab0af1e73a9d9570c337e0d7861156d20d8305",
+      "files": 144,
+      "judged_commit": "f0ca708917ce408de3561b00f2c79a705b560c25286445082e204e9dd054d84b",
+      "judgment": "release-inspection judgments/003-learnts-f0ca708.md and 006-learnts-e74f479.md; numerical-software-inspection case-001.md (0.1.2 tarball)",
+      "tarball": {
+        "shasum": "c2ad52d74cd3238a2301276cd9e396971b71c95f",
+        "size": 109480,
+        "integrity": "sha512-6cVsDNwhVEvDUevJX/hTw6kl8rz6gJIduk2PF3epjCdTNaUM5/PAQicJAPk1+zetU7cpQlYbp3Y+yFyg1ComQw=="
+      }
+    }
+  }
+}

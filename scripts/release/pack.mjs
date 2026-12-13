@@ -14,13 +14,19 @@
 // Writes tarball, name, version, shasum, integrity, files, size, content to $GITHUB_OUTPUT and a table
 // to $GITHUB_STEP_SUMMARY when those are set. On GitHub Actions (GITHUB_ACTIONS=true) it also prints one
 // annotation, which can be read through the REST API (check-runs/<job id>/annotations):
-//   ::notice title=pack values::commit=<GITHUB_SHA> tarball=<file> files=<n> size=<bytes> shasum=<sha1> content=<sha256> integrity=<sri>
+//   ::notice title=pack values::commit=<GITHUB_SHA> head=<commit> tree=<tree> version=<v> tarball=<file> files=<n> size=<bytes> shasum=<sha1> content=<sha256> integrity=<sri>
+// commit= is GITHUB_SHA: on a pull request that is GitHub's merge of the head into the base (refs/pull/<n>/merge),
+// so head= is the pull request head (PR_HEAD_SHA, set by ci.yml) and tree= the tree that was packed; when the
+// pull request is up to date with main, that tree is the head's (`git rev-parse <head>^{tree}`). Elsewhere
+// head= is GITHUB_SHA.
 // Node >= 18, no dependencies. Accepts the `npm pack --json` output of npm <= 11 (an array) and
 // npm >= 12 (an object keyed by package name).
 import { execFileSync } from "node:child_process";
 import { readFileSync, appendFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
+
+const gitOut = (...a) => { try { return execFileSync("git", a, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return "-"; } };
 
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
@@ -77,7 +83,8 @@ console.log(`integrity ${p.integrity}`);
 console.log(`content   ${content}`);
 if (process.env.GITHUB_ACTIONS === "true") {
   // Workflow command: "%", CR and LF are escaped in the message; the title has none of ":", ",", "%".
-  const message = [`commit=${process.env.GITHUB_SHA ?? "-"}`, `tarball=${p.filename}`, `files=${p.entryCount}`,
+  const message = [`commit=${process.env.GITHUB_SHA ?? "-"}`, `head=${process.env.PR_HEAD_SHA || process.env.GITHUB_SHA || "-"}`,
+    `tree=${gitOut("rev-parse", "HEAD^{tree}")}`, `version=${p.version}`, `tarball=${p.filename}`, `files=${p.entryCount}`,
     `size=${p.size}`, `shasum=${p.shasum}`, `content=${content}`, `integrity=${p.integrity}`].join(" ");
   console.log(`::notice title=pack values::${message.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")}`);
 }

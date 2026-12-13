@@ -3,6 +3,12 @@
 #            Node lines the dev toolchain supports (vite 7 needs Node ^20.19 || >=22.12).
 # - smoke:   the packed tarball, installed as a consumer would, on every Node line that
 #            package.json "engines" promises (>=18), including 18 where the dev toolchain cannot run.
+# - On Node 24 also: the release scripts' self-test, the inspected values file, and the notice
+#   "pack values". On a pull request also the notice "release plan": what merging it does (release.yml
+#   releases the version in package.json if its tag v<version> does not exist yet). If merging would
+#   release, the release guard runs here too (--preview) and the packed content and file count must be
+#   the inspected values of that version, so such a pull request cannot go green otherwise.
+#   RELEASING.md, "Which merge is a release".
 #
 # The repository uses SHA-256 object IDs. actions/checkout supports that from v6.0.3
 # (actions/checkout#2439); it is pinned below by the commit of v7.0.1.
@@ -31,8 +37,10 @@ jobs:
       matrix:
         node: ['20', '22', '24']
     steps:
+      # fetch-depth 0: the release plan and guard read the tags and main's history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Show repository object format
         run: |
@@ -45,10 +53,34 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: Release scripts self-test and inspected values
+        if: matrix.node == '24'
+        run: |
+          node scripts/release/test/selftest.mjs
+          node scripts/release/inspected.mjs validate
       - name: Pack
         id: pack
         if: matrix.node == '24'
         run: node scripts/release/pack.mjs
+        env:
+          # On a pull request GITHUB_SHA is GitHub's merge commit; pack values also names the head.
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      # On a pull request: what merging it does. If it releases, the same guard as the release run
+      # (without "on main", which only the merge makes true) and the inspected values must pass.
+      - name: Release plan (what merging this pull request does)
+        id: plan
+        if: matrix.node == '24' && github.event_name == 'pull_request'
+        run: node scripts/release/plan.mjs --preview
+      - name: Release guard (preview) and inspected values
+        if: matrix.node == '24' && github.event_name == 'pull_request' && steps.plan.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          CONTENT: ${{ steps.pack.outputs.content }}
+          FILES: ${{ steps.pack.outputs.files }}
+          SHASUM: ${{ steps.pack.outputs.shasum }}
+        run: |
+          node scripts/release/guard.mjs --preview
+          node scripts/release/inspected.mjs check "$VERSION" "$CONTENT" "$FILES" "$SHASUM"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.node == '24'
         with:
