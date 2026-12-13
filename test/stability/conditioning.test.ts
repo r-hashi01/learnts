@@ -1,19 +1,20 @@
-// 0.1.3 (the inspector): "no warning => the numbers are this accurate" on ill-conditioned inputs.
+// Added in 0.2.0: "no warning => the numbers are this accurate" on ill-conditioned inputs.
 // Fixture: reference/conditioning/conditioning.json (exact answers by Python fractions; reference/conditioning/generate.py).
 //
-// - LinearRegression / Ridge (external review F1 and the same shape for Ridge, column-scale family): when neither
+// - LinearRegression / Ridge (12 near-collinear points whose columns are 1e6 apart in scale, the same points with Ridge,
+//   and a family of column-scale ratios x near-collinearity x noise): when neither
 //   "ill-conditioned" nor "rank-deficient" is returned, every coefficient must be within coefRel of the exact solution
 //   (componentwise: |b_j - b*_j| <= coefRel * max(|b*_j|, coefFloorRel * max|b*|)) and the intercept within
 //   interceptRel * (|ymean| + sum |xmean_j b*_j|). With such a warning, predictions must still be accurate (predRel).
 //   The benign family (different units, not collinear) must not warn at all.
-// - rank equals sklearn's rank_ where a singular value lies between min(n,p)*eps*s0 and max(n,p)*eps*s0 (mutation M1).
-// - LogisticRegression (user-side criterion U4, external review F5): converged=true without a "convergence" warning must be
+// - rank equals sklearn's rank_ where a singular value lies between min(n,p)*eps*s0 and max(n,p)*eps*s0 (a cutoff of min(n,p)*eps*s0 must fail it).
+// - LogisticRegression (honest convergence report): converged=true without a "convergence" warning must be
 //   true: max |gradient of sklearn's objective| <= tol, and a fit stopped by the iteration limit (the same fit with
 //   maxIter + 1 runs further) must not claim convergence. Stopping exactly at maxIter because the criterion was met is fine.
-// - unpenalized LogisticRegression on near-collinear designs, default options (mutation M6): without an
+// - unpenalized LogisticRegression on near-collinear designs, default options (an ill-conditioning threshold of 1e12 must fail it): without an
 //   "ill-conditioned" / "rank-deficient" / "separation" / "convergence" warning every coefficient must be within
 //   logisticCoefRel of the exact optimum (Decimal Newton); with one, valid probabilities (the NLL gap is only reported).
-// - r2Score and .score() at extreme magnitudes (external user review 1): the exact value (r2Abs / scoreAbs) or NumericalError.
+// - r2Score and .score() at extreme magnitudes (values scaled by 1e-300 ... 1e300): the exact value (r2Abs / scoreAbs) or NumericalError.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -98,7 +99,7 @@ function linearCheck(tc: LinearCase): Verdict {
   return "defined";
 }
 
-describe("least squares: no warning => accurate coefficients (external review F1)", () => {
+describe("least squares: no warning => accurate coefficients", () => {
   for (const fam of ["f1", "f1-ridge", "colscale", "colscale-ridge", "benign"]) {
     const cases = doc.linear.filter((c) => c.family === fam);
     it.each(cases.map((c) => [c.id, c] as const))(`${fam}: %s`, (_id, tc) => {
@@ -112,7 +113,7 @@ describe("least squares: no warning => accurate coefficients (external review F1
   });
 });
 
-describe("least squares: numerical rank as sklearn rank_ (mutation M1)", () => {
+describe("least squares: numerical rank as sklearn rank_", () => {
   it.each(doc.rank.map((c) => [c.id, c] as const))("%s", (_id, tc) => {
     const m = new LinearRegression().fit(tc.X, tc.y);
     expect(m.rank).toBe(tc.sklearnRank);
@@ -120,7 +121,7 @@ describe("least squares: numerical rank as sklearn rank_ (mutation M1)", () => {
   });
 });
 
-describe("r2Score and score() at extreme magnitudes: exact value or NumericalError (external user review 1)", () => {
+describe("r2Score and score() at extreme magnitudes: exact value or NumericalError", () => {
   it.each(doc.r2.map((c) => [c.id, c] as const))("r2Score %s", (_id, tc) => {
     let v: number;
     try {
@@ -144,7 +145,7 @@ describe("r2Score and score() at extreme magnitudes: exact value or NumericalErr
   });
 });
 
-// ------------------------------------------------------------------------------------- LogisticRegression (U4)
+// ------------------------------------------------------------------------------------- LogisticRegression: honest convergence report
 function lcgData(n: number, p: number, K: number, seed: number, scale: number): { X: Matrix; y: number[] } {
   let s = seed * 7919;
   const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648 - 0.5; };
@@ -169,7 +170,7 @@ const LOGI = [
   { id: "4class-1000x10", n: 1000, p: 10, K: 4, seed: 4, scale: 8 },
 ];
 
-describe("LogisticRegression: convergence is reported honestly (U4)", () => {
+describe("LogisticRegression: convergence is reported honestly", () => {
   for (const d of LOGI) {
     for (const tol of [1e-1, 1e-4, 1e-8]) {
       it(`${d.id} tol=${tol}`, () => {
@@ -206,7 +207,7 @@ function meanNll(X: Matrix, y: number[], w: ArrayLike<number>, b: number): numbe
   return s / X.length;
 }
 
-describe("unpenalized LogisticRegression: no warning => accurate coefficients (mutation M6)", () => {
+describe("unpenalized LogisticRegression: no warning => accurate coefficients", () => {
   const ltally: Record<string, number> = {};
   it.each(doc.logistic.map((c) => [c.id, c] as const))("%s", (_id, tc) => {
     const m = new LogisticRegression({ penalty: "none" }).fit(tc.X, tc.y as Label[]);

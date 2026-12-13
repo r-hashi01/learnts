@@ -1,6 +1,6 @@
 // Conformance: trainTestSplit / trainTestSplitIndices (reference/fixtures/split.json).
 // Sizes, shuffle=false and stratified counts follow sklearn 1.6.1 exactly. Whether shuffled indices must equal sklearn's
-// (numpy RandomState) is open question 2 of the case; reference/decisions.json records the decision.
+// (numpy RandomState) is a decision of the project owner; reference/decisions.json records it.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { trainTestSplit, trainTestSplitIndices, type TrainTestSplitOptions } from "../../src/index.js";
@@ -23,7 +23,7 @@ function expectPartition(n: number, train: number[], test: number[], nTrain: num
 }
 
 describe("trainTestSplit conformance", () => {
-  it("open question 2 is decided (reference/decisions.json)", () => {
+  it("the split-index decision is recorded (reference/decisions.json)", () => {
     expect(exactIndices === true || exactIndices === false).toBe(true);
   });
 

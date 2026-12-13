@@ -67,7 +67,7 @@ describe("package manifest", () => {
       const t = exp[sub] as { types: string; import?: string; default?: string };
       expect(t, `exports["${sub}"]`).toBeDefined();
       expect(existsSync(join(pkgDir, t.types)), t.types).toBe(true);
-      // 0.1.3 (U6) adds a "default" condition next to (or instead of) "import"; every JS target given must exist
+      // since 0.2.0 a "default" condition may stand next to (or instead of) "import"; every JS target given must exist
       const targets = [t.import, t.default].filter((x): x is string => typeof x === "string");
       expect(targets.length, `exports["${sub}"] has an import or default target`).toBeGreaterThan(0);
       for (const x of targets) expect(existsSync(join(pkgDir, x)), x).toBe(true);
@@ -96,8 +96,8 @@ describe("Node ESM", () => {
       for (const k of names) expect(keys).toContain(k);
     });
   }
-  it("CommonJS require (U6): loads and computes where Node can require ESM, otherwise fails with ERR_REQUIRE_ESM", () => {
-    // User-side criterion U6 (agreed with the client 2026-12-13): CommonJS users must either get a working package or a clear error.
+  it("CommonJS require: loads and computes where Node can require ESM, otherwise fails with ERR_REQUIRE_ESM", () => {
+    // Since 0.2.0 (agreed with the project owner 2026-12-13): CommonJS users must either get a working package or a clear error.
     // Node >= 20.19 / 22.12 can require() an ES module (process.features.require_module); older Node cannot.
     const out = execFileSync(process.execPath, ["-e", [
       `try {`,

@@ -1,8 +1,10 @@
-"""Fixture for test/stability/conditioning.test.ts (0.1.3, the inspector).
+"""Fixture for test/stability/conditioning.test.ts (added in 0.2.0).
 
-"No warning => the coefficients are this accurate" on ill-conditioned inputs (external review F1 and the same shape for Ridge),
-the numerical rank against sklearn's rank_ (mutation M1), r2Score / score() at extreme magnitudes, and
-"no warning => accurate" for unpenalized LogisticRegression on near-collinear designs (mutation M6).
+"No warning => the coefficients are this accurate" on ill-conditioned inputs (12 near-collinear points with columns 1e6 apart in scale,
+the same points with Ridge, and a column-scale family),
+the numerical rank against sklearn's rank_ (a cutoff min(n,p)*eps*s0 instead of max(n,p)*eps*s0 must fail), r2Score / score() at extreme magnitudes, and
+"no warning => accurate" for unpenalized LogisticRegression on near-collinear designs (a
+threshold of 1e12 on the standardized condition number must fail).
 Exact answers: Python fractions on the double values (one rounding at the end); logistic optimum by Newton in
 Decimal (90 digits); non-separability checked by LP (scipy highs). sklearn 1.6.1 only for rank_.
 
@@ -90,7 +92,7 @@ def linear_case(cid, model, X, y, fit_intercept=True, alpha=None, family=""):
     }
 
 
-# ------------------------------------------------------------------------------------------------ F1 (external review)
+# ------------------------------------------------------- 12 near-collinear points, columns 1e6 apart in scale
 def f1_data():
     t = [-1 + 2 * i / 11 for i in range(12)]
     x1 = [1e6 * v for v in t]
@@ -219,7 +221,7 @@ def main():
     X, y = f1_data()
     cases.append(linear_case("f1-12pt", "LinearRegression", X, y, True, family="f1"))
     cases.append(linear_case("f1-12pt-nointercept", "LinearRegression", X, y, False, family="f1"))
-    # Ridge on the F1 data: alpha relative to the squared smallest singular value of the centered design
+    # Ridge on the same 12 points: alpha relative to the squared smallest singular value of the centered design
     Xc = np.array(X) - np.array(X).mean(axis=0)
     smin2 = float(np.linalg.svd(Xc, compute_uv=False)[-1] ** 2)
     for r in (1e-6, 1e-3, 1e-1, 1.0, 10.0):
@@ -255,7 +257,7 @@ def main():
         yb = make_y(rngb, Xb, beta, 1e-3)
         cases.append(linear_case(f"benign-{i:02d}", "LinearRegression" if i % 2 == 0 else "Ridge", Xb, yb, True,
                                  alpha=None if i % 2 == 0 else 0.5, family="benign"))
-    # Numerical rank vs sklearn rank_ (mutation M1: cutoff max(n,p)*eps*s0 vs min(n,p)*eps*s0)
+    # Numerical rank vs sklearn rank_ (cutoff max(n,p)*eps*s0; min(n,p)*eps*s0 must fail)
     rank_cases = []
     rngr = random.Random(11)
     for i, (n, p, ratio) in enumerate([(1000, 2, 1e-14), (1000, 3, 3e-14), (600, 2, 2e-14)]):
@@ -274,7 +276,7 @@ def main():
             "id": f"rank-{i}", "X": Xr.tolist(), "y": yr.tolist(), "sklearnRank": int(lr.rank_),
             "sRatio": [float(x / s[0]) for x in s], "cutMax": max(n, p) * 2.0 ** -52, "cutMin": min(n, p) * 2.0 ** -52,
         })
-    # r2Score / score() at extreme magnitudes (external user review 1)
+    # r2Score / score() at extreme magnitudes
     a = [1, -1, 3, 2.5, 0.3]
     b = [1.1, -1, 3, 2.4, 0.5]
     r2 = []
