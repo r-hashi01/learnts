@@ -2,7 +2,8 @@
 # rules and the procedure. Every push to main runs this workflow; most pushes release nothing.
 #
 #   plan     (read-only)            scripts/release/plan.mjs: package.json version V; if the tag v<V> exists,
-#                                   nothing to release (the other jobs are skipped and the run succeeds)
+#                                   nothing to release (the other jobs are skipped and the run succeeds);
+#                                   for V after 0.1.2 it fails if v<V> was not made by the tag job below
 #   verify   (read-only)            guard.mjs (merge commit of a pull request, CHANGELOG, inspected values,
 #                                   release tags, history, registry) -> npm ci -> npm run check -> pack ->
 #                                   inspected.mjs check (content sha256 and file count = the inspected
@@ -226,13 +227,17 @@ jobs:
           echo "::add-mask::$auth"
           git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          # The lock, part 1: the tag must not exist on GitHub yet (ls-remote exits 2 when nothing matches).
+          # The lock, part 1: the tag must not exist on GitHub yet (ls-remote exits 2 when nothing matches,
+          # 0 when it matches, anything else when it could not ask GitHub; the titles keep these apart).
           set +e
           git ls-remote --exit-code origin "refs/tags/$TAG" > "$RUNNER_TEMP/ls-remote.txt"
           rc=$?
           set -e
-          if [ "$rc" -ne 2 ]; then
-            echo "::error title=tag exists::$TAG already exists on GitHub (or ls-remote failed, exit $rc): $(cat "$RUNNER_TEMP/ls-remote.txt"). Nothing is staged by this run."
+          if [ "$rc" -eq 0 ]; then
+            echo "::error title=tag exists::$TAG already exists on GitHub: $(cat "$RUNNER_TEMP/ls-remote.txt"). Nothing is staged by this run."
+            exit 1
+          elif [ "$rc" -ne 2 ]; then
+            echo "::error title=tag check failed::could not list the tags on GitHub (git ls-remote exit $rc); $TAG was not created and nothing is staged by this run. If $TAG is not on GitHub, $VERSION is still unused."
             exit 1
           fi
           git fetch -q --no-tags --depth=1 origin "$COMMIT"

@@ -115,6 +115,43 @@ function check(name, r, code, re) {
   void base;
 }
 
+// plan.mjs: after 0.1.2, an existing v<V> must look like the tag job's tag (RELEASING.md, "A tag v<V> made
+// outside the workflow"). The tag is made the way release.yml's tag job makes it: git -c user.name/user.email
+// (without the GIT_COMMITTER_* of this test's env, which would override -c), message with "merge commit <commit>".
+function tagLike(dir, version, commit, { name = "github-actions[bot]", email = "41898282+github-actions[bot]@users.noreply.github.com", msgCommit = commit } = {}) {
+  const e = { ...env }; delete e.GIT_COMMITTER_NAME; delete e.GIT_COMMITTER_EMAIL;
+  const msg = `@t/pkg ${version}\n\nmerge commit ${msgCommit}\npull request head ${H("f")}\ncontent sha256 ${H("a")}, 3 files\ntarball shasum x\nrun https://github.com/o/r/actions/runs/1 attempt 1`;
+  execFileSync("git", ["-c", `user.name=${name}`, "-c", `user.email=${email}`, "tag", "-a", `v${version}`, "-m", msg, commit], { cwd: dir, env: e, stdio: "ignore" });
+}
+{
+  const { dir } = released();
+  check("plan: v0.1.2 made by hand (0.1.2 is the last hand-made tag) -> no release", run(dir, "plan.mjs"), 0, /release: {2}false/);
+  releasePR(dir, "0.1.3"); const m = merge(dir, "rel-0.1.3");
+  tagLike(dir, "0.1.3", m);
+  check("plan: v0.1.3 made like the tag job (github-actions[bot], merge commit) -> no release", run(dir, "plan.mjs"), 0, /release: {2}false/);
+  docsMerge(dir, "after013");
+  check("plan --preview: a later pull request with v0.1.3 from the tag job -> releases nothing", run(dir, "plan.mjs", ["--preview"]), 0, /merging this pull request releases nothing/);
+}
+{
+  const { dir } = released();
+  releasePR(dir, "0.1.3"); merge(dir, "rel-0.1.3");
+  git(dir, "tag", "-a", "v0.1.3", "-m", "0.1.3");
+  check("plan: v0.1.3 tagged by hand after 0.1.2 -> stop", run(dir, "plan.mjs"), 1, /v0\.1\.3 exists but was not made by the release workflow \(tagger is t <t@example\.invalid>.*no line "merge commit/);
+  check("plan --preview: the same hand-made v0.1.3 -> stop", run(dir, "plan.mjs", ["--preview"]), 1, /not made by the release workflow/);
+}
+{
+  const { dir } = released();
+  releasePR(dir, "0.1.3"); const m = merge(dir, "rel-0.1.3");
+  tagLike(dir, "0.1.3", m, { name: "r-hashi01", email: "r@example.invalid" });
+  check("plan: v0.1.3 with the tag job's message but another tagger -> stop", run(dir, "plan.mjs"), 1, /tagger is r-hashi01 <r@example\.invalid>, not github-actions\[bot\]/);
+}
+{
+  const { dir, base } = released();
+  releasePR(dir, "0.1.3"); const m = merge(dir, "rel-0.1.3");
+  tagLike(dir, "0.1.3", m, { msgCommit: base });
+  check("plan: v0.1.3 by github-actions[bot] but the message names another merge commit -> stop", run(dir, "plan.mjs"), 1, new RegExp(`no line "merge commit ${m}"`));
+}
+
 // ---- guard.mjs: the good release, then one broken input at a time
 {
   const { dir } = released();
