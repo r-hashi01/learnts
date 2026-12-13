@@ -46,6 +46,79 @@ function dotAt(a: Float64Array, ao: number, b: Float64Array, bo: number, len: nu
   return s0 + s1 + (s2 + s3);
 }
 
+/**
+ * Scores of the m <= 4 rows i0 .. i0+m-1 of Xt (row-major, p columns) for K coefficient vectors stored in w (vector k at
+ * k*q, its intercept at k*q+p when fitIntercept): s[r*K + k] = b_k + x~_{i0+r} . w_k. Four rows at a time share each
+ * load of w, which roughly halves the time of a pass over the data (JS has no SIMD for Float64).
+ */
+function blockScores(
+  Xt: Float64Array, p: number, i0: number, m: number, w: Float64Array, q: number, K: number, fitIntercept: boolean, s: Float64Array,
+): void {
+  if (m === 4) {
+    const o0 = i0 * p;
+    const o1 = o0 + p;
+    const o2 = o1 + p;
+    const o3 = o2 + p;
+    for (let k = 0; k < K; k++) {
+      const ok = k * q;
+      let s0 = 0;
+      let s1 = 0;
+      let s2 = 0;
+      let s3 = 0;
+      for (let j = 0; j < p; j++) {
+        const wj = w[ok + j]!;
+        s0 += Xt[o0 + j]! * wj;
+        s1 += Xt[o1 + j]! * wj;
+        s2 += Xt[o2 + j]! * wj;
+        s3 += Xt[o3 + j]! * wj;
+      }
+      const b = fitIntercept ? w[ok + p]! : 0;
+      s[k] = b + s0;
+      s[K + k] = b + s1;
+      s[2 * K + k] = b + s2;
+      s[3 * K + k] = b + s3;
+    }
+    return;
+  }
+  for (let r = 0; r < m; r++) {
+    for (let k = 0; k < K; k++) {
+      const ok = k * q;
+      s[r * K + k] = (fitIntercept ? w[ok + p]! : 0) + dotAt(Xt, (i0 + r) * p, w, ok, p);
+    }
+  }
+}
+
+/** out[k*q + j] += sum_r c[r*K + k] x~_{i0+r, j} (and the intercept entry k*q+p += sum_r c[r*K + k]) for m <= 4 rows. */
+function blockAccumulate(
+  Xt: Float64Array, p: number, i0: number, m: number, c: Float64Array, q: number, K: number, fitIntercept: boolean, out: Float64Array,
+): void {
+  if (m === 4) {
+    const o0 = i0 * p;
+    const o1 = o0 + p;
+    const o2 = o1 + p;
+    const o3 = o2 + p;
+    for (let k = 0; k < K; k++) {
+      const ok = k * q;
+      const c0 = c[k]!;
+      const c1 = c[K + k]!;
+      const c2 = c[2 * K + k]!;
+      const c3 = c[3 * K + k]!;
+      for (let j = 0; j < p; j++) out[ok + j]! += c0 * Xt[o0 + j]! + c1 * Xt[o1 + j]! + (c2 * Xt[o2 + j]! + c3 * Xt[o3 + j]!);
+      if (fitIntercept) out[ok + p]! += c0 + c1 + (c2 + c3);
+    }
+    return;
+  }
+  for (let r = 0; r < m; r++) {
+    const off = (i0 + r) * p;
+    for (let k = 0; k < K; k++) {
+      const ok = k * q;
+      const cr = c[r * K + k]!;
+      for (let j = 0; j < p; j++) out[ok + j]! += cr * Xt[off + j]!;
+      if (fitIntercept) out[ok + p]! += cr;
+    }
+  }
+}
+
 export class LogisticProblem implements SmoothConvexProblem {
   readonly n: number;
   readonly p: number;
@@ -159,28 +232,31 @@ export class LogisticProblem implements SmoothConvexProblem {
   }
 
   private evalBinary(x: Float64Array, g: Float64Array): number {
-    const { n, p, Xt, y, eta, prob, weight } = this;
-    const b = this.fitIntercept ? x[p]! : 0;
+    const { n, p, q, Xt, y, eta, prob, weight, fitIntercept } = this;
+    const S = new Float64Array(4);
+    const R = new Float64Array(4);
     g.fill(0);
     let loss = 0;
-    for (let i = 0; i < n; i++) {
-      const off = i * p;
-      const e = b + dotAt(Xt, off, x, 0, p);
-      eta[i] = e;
-      const pos = sigmoid(e);
-      const neg = sigmoid(-e);
-      prob[i] = pos;
-      weight[i] = pos * neg;
-      let r: number;
-      if (y[i] === 1) {
-        loss += softplus(-e);
-        r = -neg;
-      } else {
-        loss += softplus(e);
-        r = pos;
+    for (let i0 = 0; i0 < n; i0 += 4) {
+      const m = Math.min(4, n - i0);
+      blockScores(Xt, p, i0, m, x, q, 1, fitIntercept, S);
+      for (let r = 0; r < m; r++) {
+        const i = i0 + r;
+        const e = S[r]!;
+        eta[i] = e;
+        const pos = sigmoid(e);
+        const neg = sigmoid(-e);
+        prob[i] = pos;
+        weight[i] = pos * neg;
+        if (y[i] === 1) {
+          loss += softplus(-e);
+          R[r] = -neg;
+        } else {
+          loss += softplus(e);
+          R[r] = pos;
+        }
       }
-      for (let j = 0; j < p; j++) g[j]! += r * Xt[off + j]!;
-      if (this.fitIntercept) g[p]! += r;
+      blockAccumulate(Xt, p, i0, m, R, q, 1, fitIntercept, g);
     }
     this.lossSum = loss;
     let pen = 0;
@@ -193,41 +269,42 @@ export class LogisticProblem implements SmoothConvexProblem {
   }
 
   private evalMulti(x: Float64Array, g: Float64Array): number {
-    const { n, p, q, K, Xt, y, eta, prob } = this;
+    const { n, p, q, K, Xt, y, eta, prob, fitIntercept } = this;
+    const S = new Float64Array(4 * K);
+    const R = new Float64Array(4 * K);
     g.fill(0);
     let loss = 0;
-    for (let i = 0; i < n; i++) {
-      const off = i * p;
-      let mx = -Infinity;
-      for (let k = 0; k < K; k++) {
-        const ok = k * q;
-        const e = (this.fitIntercept ? x[ok + p]! : 0) + dotAt(Xt, off, x, ok, p);
-        eta[i * K + k] = e;
-        if (e > mx) mx = e;
-      }
-      let s = 0;
-      for (let k = 0; k < K; k++) {
-        const ek = Math.exp(eta[i * K + k]! - mx);
-        prob[i * K + k] = ek;
-        s += ek;
-      }
-      const lse = mx + Math.log(s);
-      const yi = y[i]!;
-      loss += lse - eta[i * K + yi]!;
-      let others = 0;
-      const invS = 1 / s;
-      for (let k = 0; k < K; k++) {
-        const pk = prob[i * K + k]! * invS;
-        prob[i * K + k] = pk;
-        if (k !== yi) others += pk;
-      }
-      for (let k = 0; k < K; k++) {
+    for (let i0 = 0; i0 < n; i0 += 4) {
+      const m = Math.min(4, n - i0);
+      blockScores(Xt, p, i0, m, x, q, K, fitIntercept, S);
+      for (let r = 0; r < m; r++) {
+        const i = i0 + r;
+        let mx = -Infinity;
+        for (let k = 0; k < K; k++) {
+          const e = S[r * K + k]!;
+          eta[i * K + k] = e;
+          if (e > mx) mx = e;
+        }
+        let s = 0;
+        for (let k = 0; k < K; k++) {
+          const ek = Math.exp(eta[i * K + k]! - mx);
+          prob[i * K + k] = ek;
+          s += ek;
+        }
+        const lse = mx + Math.log(s);
+        const yi = y[i]!;
+        loss += lse - eta[i * K + yi]!;
+        let others = 0;
+        const invS = 1 / s;
+        for (let k = 0; k < K; k++) {
+          const pk = prob[i * K + k]! * invS;
+          prob[i * K + k] = pk;
+          if (k !== yi) others += pk;
+        }
         // residual p_k - [y == k]; for the true class use -(sum of the others) to avoid cancellation
-        const r = k === yi ? -others : prob[i * K + k]!;
-        const ok = k * q;
-        for (let j = 0; j < p; j++) g[ok + j]! += r * Xt[off + j]!;
-        if (this.fitIntercept) g[ok + p]! += r;
+        for (let k = 0; k < K; k++) R[r * K + k] = k === yi ? -others : prob[i * K + k]!;
       }
+      blockAccumulate(Xt, p, i0, m, R, q, K, fitIntercept, g);
     }
     this.lossSum = loss;
     let pen = 0;
@@ -313,34 +390,23 @@ export class LogisticProblem implements SmoothConvexProblem {
     const { n, p, q, K, Xt, fitIntercept } = this;
     const prob = this.prob;
     out.fill(0);
-    const a = new Float64Array(K);
-    if (K === 1) {
-      const weight = this.weight;
-      const b = fitIntercept ? v[p]! : 0;
-      for (let i = 0; i < n; i++) {
-        const off = i * p;
-        const c = weight[i]! * (b + dotAt(Xt, off, v, 0, p));
-        for (let j = 0; j < p; j++) out[j]! += c * Xt[off + j]!;
-        if (fitIntercept) out[p]! += c;
-      }
-    } else {
-      for (let i = 0; i < n; i++) {
-        const off = i * p;
-        const o = i * K;
-        let mean = 0;
-        for (let k = 0; k < K; k++) {
-          const ok = k * q;
-          const ak = (fitIntercept ? v[ok + p]! : 0) + dotAt(Xt, off, v, ok, p);
-          a[k] = ak;
-          mean += prob[o + k]! * ak;
-        }
-        for (let k = 0; k < K; k++) {
-          const c = prob[o + k]! * (a[k]! - mean);
-          const ok = k * q;
-          for (let j = 0; j < p; j++) out[ok + j]! += c * Xt[off + j]!;
-          if (fitIntercept) out[ok + p]! += c;
+    const S = new Float64Array(4 * K);
+    const Cb = new Float64Array(4 * K);
+    const weight = this.weight;
+    for (let i0 = 0; i0 < n; i0 += 4) {
+      const m = Math.min(4, n - i0);
+      blockScores(Xt, p, i0, m, v, q, K, fitIntercept, S);
+      if (K === 1) {
+        for (let r = 0; r < m; r++) Cb[r] = weight[i0 + r]! * S[r]!;
+      } else {
+        for (let r = 0; r < m; r++) {
+          const o = (i0 + r) * K;
+          let mean = 0;
+          for (let k = 0; k < K; k++) mean += prob[o + k]! * S[r * K + k]!;
+          for (let k = 0; k < K; k++) Cb[r * K + k] = prob[o + k]! * (S[r * K + k]! - mean);
         }
       }
+      blockAccumulate(Xt, p, i0, m, Cb, q, K, fitIntercept, out);
     }
     for (let k = 0; k < K; k++) {
       const ok = k * q;

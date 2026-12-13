@@ -1,4 +1,5 @@
-// 0.1.3 regressions (numerics): code.md F1 / F3 (mutations M1, M6, M26) and user-verification P1 / U4 / S3.
+// 0.1.3 regressions found by an external review: near-collinear least squares with columns of very different
+// scales, the rank cutoff, ill-conditioned unpenalized logistic regression, and logistic convergence for large n.
 import { describe, expect, it } from "vitest";
 import { fitLeastSquares, fitLogisticInternal, fitRidge, ILL_CONDITIONED_BOUND } from "../../src/internal/solvers.js";
 import { LogisticProblem } from "../../src/internal/optimize/logistic.js";
@@ -7,15 +8,15 @@ import { dense, rng } from "./helpers.js";
 
 const codes = (w: readonly { code: string }[]) => w.map((x) => x.code);
 
-// code.md F1: x1 = 1e6 t, x2 ~ t (near-collinear, columns 1e6 apart), y = x1 + x2. Exact answers by Python fractions.
+// 12 points, x1 = 1e6 t, x2 ~ t (near-collinear, columns 1e6 apart), y = x1 + x2. Exact answers by Python fractions.
 const t = Array.from({ length: 12 }, (_, i) => -1 + (2 * i) / 11);
 const x2 = [
   -0.9999999795908088, -0.8181818437384685, -0.6363636321826479, -0.4545454602231506, -0.2727272772537656, -0.09090909306506247,
   0.09090907070922953, 0.2727272704079489, 0.4545454458933238, 0.6363636695936317, 0.8181818204396845, 0.9999999964736921,
 ];
-const F1X = dense(t.map((v, i) => [1e6 * v, x2[i]!]));
-const F1y = Float64Array.from(t, (v, i) => 1e6 * v + x2[i]!);
-const F1_EXACT: Record<string, readonly number[]> = {
+const NCX = dense(t.map((v, i) => [1e6 * v, x2[i]!]));
+const NCy = Float64Array.from(t, (v, i) => 1e6 * v + x2[i]!);
+const NC_EXACT: Record<string, readonly number[]> = {
   ls: [0.9999999998905167, 1.000109483315574],
   "1e-6": [1.0000009999990005, 1.0026956969807392e-6],
   "1e-3": [1.000000999999003, 1.0000036978483904e-6],
@@ -28,16 +29,16 @@ function expectWarnedOrAccurate(coef: Float64Array, warnings: readonly { code: s
   if (!warned) expect(err).toBeLessThanOrEqual(10 * ILL_CONDITIONED_BOUND);
 }
 
-describe("F1: no 'ill-conditioned' warning => coefficients accurate (mutation M26)", () => {
-  it("LinearRegression on the F1 design warns (the returned coef[1] is ~0.4% off)", () => {
-    const r = fitLeastSquares(F1X, F1y, { fitIntercept: true });
-    expectWarnedOrAccurate(r.coef, r.warnings, F1_EXACT.ls!);
+describe("near-collinear, columns 1e6 apart: no 'ill-conditioned' warning => coefficients accurate", () => {
+  it("LinearRegression on the near-collinear design warns (the returned coef[1] is ~0.4% off)", () => {
+    const r = fitLeastSquares(NCX, NCy, { fitIntercept: true });
+    expectWarnedOrAccurate(r.coef, r.warnings, NC_EXACT.ls!);
     expect(codes(r.warnings)).toContain("ill-conditioned");
   });
 
-  it.each(["1e-6", "1e-3"])("Ridge alpha=%s on the F1 design: warned or accurate", (alpha) => {
-    const r = fitRidge(F1X, F1y, { alpha: Number(alpha), fitIntercept: true });
-    expectWarnedOrAccurate(r.coef, r.warnings, F1_EXACT[alpha]!);
+  it.each(["1e-6", "1e-3"])("Ridge alpha=%s on the near-collinear design: warned or accurate", (alpha) => {
+    const r = fitRidge(NCX, NCy, { alpha: Number(alpha), fitIntercept: true });
+    expectWarnedOrAccurate(r.coef, r.warnings, NC_EXACT[alpha]!);
   });
 
   it("does not warn on columns in different units that are not collinear", () => {
@@ -50,7 +51,7 @@ describe("F1: no 'ill-conditioned' warning => coefficients accurate (mutation M2
   });
 });
 
-describe("rank uses sklearn's cutoff max(n, p) * eps * s_0 (mutation M1)", () => {
+describe("rank uses sklearn's cutoff max(n, p) * eps * s_0", () => {
   it("a singular value at 50 eps s_0 counts as zero for n = 200, p = 2", () => {
     // X = [1, 1 + d e], e = (+1, -1, ...): s_1 / s_0 = d / 2 = 50 eps, between min(n,p) eps = 2 eps and max(n,p) eps = 200 eps.
     const d = 100 * 2.220446049250313e-16;
@@ -65,7 +66,7 @@ describe("rank uses sklearn's cutoff max(n, p) * eps * s_0 (mutation M1)", () =>
   });
 });
 
-describe("unpenalized logistic: ill-conditioned design is flagged (mutation M6)", () => {
+describe("unpenalized logistic: ill-conditioned design is flagged", () => {
   it("standardized condition number ~1e9 gives 'ill-conditioned'", () => {
     const g = rng(11);
     const n = 300;
@@ -81,7 +82,7 @@ describe("unpenalized logistic: ill-conditioned design is flagged (mutation M6)"
   });
 });
 
-// user-verification P1: 50,000 x 20, 3 classes, seed 2 of scripts/sweep.mjs ran to maxIter=100 (30 s) and reported
+// An external review: 50,000 x 20, 3 classes, seed 2 of the generator below ran to maxIter=100 (30 s) in 0.1.2 and reported
 // converged=true: f could no longer certify a decrease, so the line search crept with tiny steps.
 function sweepData(n: number, p: number, K: number, seed: number): { X: Float64Array; y: Int32Array } {
   let s = seed * 7919;
@@ -110,11 +111,11 @@ function sweepData(n: number, p: number, K: number, seed: number): { X: Float64A
   return { X, y };
 }
 
-describe("convergence is real (U4, P1, S3)", () => {
+describe("convergence is real (maxIter, large n)", () => {
   const { X, y } = sweepData(50000, 20, 3, 2);
   const M = { rows: 50000, cols: 20, data: X };
 
-  it.each(["dense", "cg"] as const)("P1 seed 2 reaches the floating-point floor in a few Newton steps (%s)", (direction) => {
+  it.each(["dense", "cg"] as const)("50,000 x 20, 3 classes, seed 2 reaches the floating-point floor in a few Newton steps (%s)", (direction) => {
     const prob = new LogisticProblem(M, y, 3, 1, true);
     const res = newton(prob, { maxIter: 30, direction, noiseTerms: 50000 });
     expect(res.converged).toBe(true);

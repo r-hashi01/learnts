@@ -17,11 +17,12 @@ All notable changes to this project are documented here. The format follows
 - `LogisticRegression`: on large data (e.g. 50,000 x 20 with 3 classes) the solver could creep to
   `maxIter` (tens of seconds) because rounding noise in the loss made the line search reject full Newton
   steps, and then report `converged: true` without a warning. The line search now recognises the
-  rounding floor; the same fits take about 0.25 s. Reaching `maxIter` now always gives
+  rounding floor; the same fits take about 0.15 s. Reaching `maxIter` now always gives
   `converged: false` and a `"convergence"` warning, and `tol` no longer turns such a run into a
   converged one. Unpenalized fits whose Hessian is numerically singular take the Newton step from an SVD
-  instead of creeping. Large multiclass fits are faster (100,000 x 50 with 5 classes: about 2 s, was
-  4 to 7 s). Results on problems that converged before agree with 0.1.2 to within 3e-7 in probability.
+  instead of creeping. Large fits are faster: passes over the data handle four rows at a time, and large
+  multiclass problems use a preconditioned conjugate-gradient Newton step (100,000 x 50 with 5 classes:
+  about 1.3 s, was 4 to 7 s). Results on problems that converged before agree with 0.1.2 to within 3e-7 in probability.
 - `r2Score` and `score()` returned 1 or NaN when the values were beyond about 1e+-75 (sum-of-squares
   under/overflow); they now return the same value at any scale. `meanSquaredError` no longer returns
   Infinity when only the sum overflows, and weighted classification metrics no longer return NaN for

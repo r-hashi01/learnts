@@ -206,10 +206,10 @@ of features `p`. Measured on an Apple Silicon Mac, Node 22.23, median of 5 runs 
 | `LinearRegression` / `Ridge` fit | 100,000 x 50 | 0.53 s |
 | `LinearRegression` / `Ridge` fit | 2,000 x 500 | 2.9 s |
 | `LinearRegression` / `Ridge` fit | 1,000 x 1,000 | 21 s |
-| `LogisticRegression` fit, 2 classes | 10,000 x 20 | 33 ms |
-| `LogisticRegression` fit, 3 classes | 10,000 x 20 | 52 ms |
-| `LogisticRegression` fit, 3 classes (slowest of 10 random datasets) | 50,000 x 20 | 0.25 s (median 0.24 s) |
-| `LogisticRegression` fit, 5 classes | 100,000 x 50 | 2.1 s |
+| `LogisticRegression` fit, 2 classes | 10,000 x 20 | 30 ms |
+| `LogisticRegression` fit, 3 classes | 10,000 x 20 | 35 ms |
+| `LogisticRegression` fit, 3 classes (slowest of 10 random datasets) | 50,000 x 20 | 0.16 s (median 0.14 s) |
+| `LogisticRegression` fit, 5 classes | 100,000 x 50 | 1.3 s |
 | `StandardScaler` fit / transform | 100,000 x 20 | 24 ms / 72 ms |
 | `LogisticRegression` fit, 10 classes (digits, standardized) | 1,797 x 64 | 0.65 s |
 | `predict` of one row (`LinearRegression`) | 1 x 20 | 0.5 µs |

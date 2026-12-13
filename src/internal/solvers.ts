@@ -77,7 +77,8 @@ export function fitLeastSquares(X: DenseMatrix, y: Float64Array, opts: { readonl
     const sr = s[rank - 1]!;
     // Only the normwise bound of the problem actually solved is used. A smaller bound of the column-equilibrated
     // problem (0.1.2) measured the error of D^-1 x, which hides the error of coefficients on small-norm columns
-    // (code.md F1: 0.4% error without a warning); nothing in the SVD-based solve guarantees column-wise accuracy.
+    // (12 near-collinear points with columns 1e6 apart: 0.4% error without a warning); nothing in the SVD-based solve
+    // guarantees column-wise accuracy.
     const bound = perturbationBound(sys, coefScaled, s0, 1 / sr, 1 / (sr * sr));
     if (bound > ILL_CONDITIONED_BOUND) {
       warnings.push({
@@ -125,7 +126,7 @@ export function fitRidge(X: DenseMatrix, y: Float64Array, opts: { readonly alpha
   let phi = 0;
   for (let i = 0; i < s.length; i++) phi = Math.max(phi, s[i]! * h[i]!);
   const sMin = s.length === p ? s[p - 1]! : 0;
-  // Normwise bound only (see fitLeastSquares: the column-equilibrated bound let F1-type inputs through silently).
+  // Normwise bound only (see fitLeastSquares: the column-equilibrated bound let near-collinear inputs with very different column scales through silently).
   const bound = perturbationBound(sys, coefScaled, s0, phi, 1 / (sMin * sMin + alphaScaled));
   if (bound > ILL_CONDITIONED_BOUND) {
     warnings.push({
@@ -195,7 +196,7 @@ function spectralSolve(sys: ScaledSystem, h: Float64Array): Float64Array {
  * with phi = ||(A^T A + alpha I)^{-1} A^T||, r = c - A x. For least squares (alpha = 0) this is the classical
  * eps * (2 kappa / cos(theta) + kappa^2 tan(theta)) bound up to constants. It bounds the normwise relative error of the
  * coefficients actually returned. 0.1.2 also took the smaller bound of the column-equilibrated problem, which measures
- * D^-1 x instead and hid errors on small-norm columns (code.md F1); a column-wise sharpening (sum_j ||a_j|| |x_j| for
+ * D^-1 x instead and hid errors on small-norm columns (found by an external review); a column-wise sharpening (sum_j ||a_j|| |x_j| for
  * ||A|| ||x||) was tried in 0.1.3 but the one-sided Jacobi rotations mix columns, so only the normwise model is safe.
  */
 function perturbationBound(sys: ScaledSystem, x: Float64Array, normA: number, phi: number, invMin2: number): number {
