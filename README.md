@@ -125,7 +125,8 @@ Where scikit-learn is silently wrong or permissive, learnts is stricter:
 - `tol` (LogisticRegression) is accepted for compatibility but does not stop the solver early: it
   always runs to the optimum at floating-point precision (typically 5 to 10 Newton steps), so results
   do not depend on `tol`. It is used only when the line search stalls before that point; such a fit
-  counts as converged if the largest gradient entry is <= `tol`. Reaching `maxIter` is never converged.
+  counts as converged if the largest gradient entry is <= `tol`. Stopping at `maxIter` before reaching that
+  point is never converged.
 - `LogisticRegression({ penalty: "none" })` on perfectly separable data throws `NumericalError` (the
   maximum-likelihood estimate does not exist); quasi-separation returns a model with a `"separation"`
   warning. Use the default `penalty: "l2"` for such data.
@@ -196,7 +197,7 @@ Nothing is printed. The codes are stable:
 
 | `code` | Produced by | Meaning | What to do |
 |---|---|---|---|
-| `"convergence"` | `LogisticRegression` | the solver reached `maxIter`, or its line search stalled above `tol` (`fitted.converged` is `false`; the message says which) | scale the features, raise `maxIter` |
+| `"convergence"` | `LogisticRegression` | the solver stopped at `maxIter` before reaching the optimum, or its line search stalled above `tol` (`fitted.converged` is `false`; the message says which) | scale the features, raise `maxIter` |
 | `"rank-deficient"` | `LinearRegression`, `Ridge` (`alpha: 0`), `LogisticRegression` (`penalty: "none"`) | columns are linearly dependent; the minimum-norm solution was returned (as scikit-learn) | drop duplicate / constant columns if you need unique coefficients |
 | `"ill-conditioned"` | the same three | a first-order bound on the coefficients' relative error exceeds 1e-7, so individual coefficients may be inaccurate; predictions stay reliable. The bound is conservative: columns of very different scales (e.g. 1e6 next to 1) can trigger it even when the coefficients are accurate | rescale or remove nearly collinear columns, or use `Ridge` with a larger `alpha` |
 | `"constant-feature"` | `LinearRegression` (and `Ridge` with `alpha: 0`) with an intercept | a column is constant | drop the column |

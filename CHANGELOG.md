@@ -14,11 +14,19 @@ All notable changes to this project are documented here. The format follows
   coefficients within the documented accuracy. The bound is conservative: such designs (especially
   `Ridge` with columns of very different scales) now get the warning more often, also when the
   coefficients happen to be accurate.
+- `LinearRegression` and `Ridge` with `fitIntercept` (the default): when a column's mean was much larger
+  than its spread (about 1e10 times), the rounding of the mean shifted the centered data and the
+  coefficients could be wrong by up to about 1% without a warning (also in 0.1.2). Columns and the target
+  are now centered twice (mean, then the mean of the residuals), and the intercept is computed from the
+  same two-part means. The error estimate in the `"ill-conditioned"` message is now an upper bound of the
+  actual error (it was sometimes far below it), so its figure is about 4 times larger than before and the
+  warning appears somewhat more often on nearly collinear data.
 - `LogisticRegression`: on large data (e.g. 50,000 x 20 with 3 classes) the solver could creep to
   `maxIter` (tens of seconds) because rounding noise in the loss made the line search reject full Newton
   steps, and then report `converged: true` without a warning. The line search now recognises the
-  rounding floor; the same fits take about 0.15 s. Reaching `maxIter` now always gives
-  `converged: false` and a `"convergence"` warning, and `tol` no longer turns such a run into a
+  rounding floor; the same fits take about 0.15 s. Stopping at `maxIter` before the optimum now always
+  gives `converged: false` and a `"convergence"` warning (a `maxIter` equal to the steps needed reports
+  convergence), and `tol` no longer turns such a run into a
   converged one. Unpenalized fits whose Hessian is numerically singular take the Newton step from an SVD
   instead of creeping. Large fits are faster: passes over the data handle four rows at a time, and large
   multiclass problems use a preconditioned conjugate-gradient Newton step (100,000 x 50 with 5 classes:

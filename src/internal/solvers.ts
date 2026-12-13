@@ -17,7 +17,7 @@
  */
 import { NumericalError } from "../core/errors.js";
 import type { DenseMatrix, FitWarning } from "../core/types.js";
-import { centeredDesign, maxAbsOf, norm2, pow2ScaleFor, robustMean } from "./linalg/design.js";
+import { centerInPlace, centeredDesign, maxAbsOf, norm2, pow2ScaleFor, robustMean } from "./linalg/design.js";
 import { pivotedQR, applyQ } from "./linalg/qr.js";
 import { thinSVD } from "./linalg/svd.js";
 import { LogisticProblem } from "./optimize/logistic.js";
@@ -85,7 +85,7 @@ export function fitLeastSquares(X: DenseMatrix, y: Float64Array, opts: { readonl
         code: "ill-conditioned",
         message:
           `The least-squares problem is ill-conditioned (condition number ~${(s0 / sr).toExponential(1)}); ` +
-          `the coefficients may carry a relative error up to ~${bound.toExponential(1)}. Predictions are more reliable than individual coefficients.`,
+          `the coefficients may carry a relative error up to ~${upperExp(bound)}. Predictions are more reliable than individual coefficients.`,
       });
     }
   }
@@ -133,7 +133,7 @@ export function fitRidge(X: DenseMatrix, y: Float64Array, opts: { readonly alpha
       code: "ill-conditioned",
       message:
         `The ridge system is ill-conditioned for alpha=${alpha} (condition number of X^T X + alpha I ~${((s0 * s0 + alphaScaled) / (sMin * sMin + alphaScaled)).toExponential(1)}); ` +
-        `the coefficients may carry a relative error up to ~${bound.toExponential(1)}.`,
+        `the coefficients may carry a relative error up to ~${upperExp(bound)}.`,
     });
   }
   return finish(sys, coefScaled, warnings);
@@ -147,10 +147,13 @@ interface ScaledSystem {
   readonly A: Float64Array;
   /** Centered (if fitIntercept) and scaled target. */
   readonly c: Float64Array;
+  /** Means as unevaluated sums: column j of X has mean xMean[j] + xMeanLo[j], y has mean yMean + yMeanLo. */
   readonly xMean: Float64Array;
+  readonly xMeanLo: Float64Array;
   readonly yMean: number;
+  readonly yMeanLo: number;
   readonly constantColumns: readonly number[];
-  /** A = sa * (X - xMean), c = sy * (y - yMean); both powers of two. */
+  /** A = sa * (X - xMean - xMeanLo), c = sy * (y - yMean - yMeanLo); sa, sy powers of two. */
   readonly sa: number;
   readonly sy: number;
   readonly svd: ReturnType<typeof thinSVD>;
@@ -159,10 +162,13 @@ interface ScaledSystem {
 function prepare(X: DenseMatrix, y: Float64Array, fitIntercept: boolean): ScaledSystem {
   const n = X.rows;
   const p = X.cols;
-  const { A, xMean, constantColumns } = centeredDesign(X.data, n, p, fitIntercept);
+  // Centering in two passes (mean = hi + lo, see centerInPlace): with one pass, columns whose mean is ~1e10 times their
+  // spread kept a shift of eps * mean that no bound accounted for.
+  const { A, xMean, xMeanLo, constantColumns } = centeredDesign(X.data, n, p, fitIntercept);
   const yMean = fitIntercept ? robustMean(n, (i) => y[i]!) : 0;
   const c = new Float64Array(n);
   for (let i = 0; i < n; i++) c[i] = y[i]! - yMean;
+  const yMeanLo = fitIntercept ? centerInPlace(c, 0, n) : 0;
   if (!Number.isFinite(maxAbsOf(A)) || !Number.isFinite(maxAbsOf(c))) {
     throw new NumericalError("Input magnitudes are too large: centering overflowed the double-precision range.");
   }
@@ -172,7 +178,7 @@ function prepare(X: DenseMatrix, y: Float64Array, fitIntercept: boolean): Scaled
   for (let i = 0; i < n; i++) c[i]! *= sy;
   const svd = thinSVD(A, n, p);
   if (!svd.converged) throw new NumericalError("The SVD (one-sided Jacobi) did not converge.");
-  return { n, p, fitIntercept, A, c, xMean, yMean, constantColumns, sa, sy, svd };
+  return { n, p, fitIntercept, A, c, xMean, xMeanLo, yMean, yMeanLo, constantColumns, sa, sy, svd };
 }
 
 /** x = sum_i v_i * z_i * h_i where z_i = s_i (u_i . c): h = 1/s^2 (least squares) or 1/(s^2 + alpha) (ridge). */
@@ -190,9 +196,9 @@ function spectralSolve(sys: ScaledSystem, h: Float64Array): Float64Array {
 }
 
 /**
- * First-order relative error bound of x = (A^T A + alpha I)^{-1} A^T c under normwise relative perturbations eps of A
- * and c (the backward error of the SVD-based solve):
- *   eps * ( phi ||A|| + phi ||c|| / ||x|| + ||A|| ||r|| / ((s_min^2 + alpha) ||x||) ),
+ * First-order relative error bound of x = (A^T A + alpha I)^{-1} A^T c under normwise relative perturbations u of A
+ * and c (the backward error of centering and the SVD-based solve, u = BACKWARD_ERROR_FACTOR * eps):
+ *   u * ( phi ||A|| + phi ||c|| / ||x|| + ||A|| ||r|| / ((s_min^2 + alpha) ||x||) ),
  * with phi = ||(A^T A + alpha I)^{-1} A^T||, r = c - A x. For least squares (alpha = 0) this is the classical
  * eps * (2 kappa / cos(theta) + kappa^2 tan(theta)) bound up to constants. It bounds the normwise relative error of the
  * coefficients actually returned. 0.1.2 also took the smaller bound of the column-equilibrated problem, which measures
@@ -204,7 +210,25 @@ function perturbationBound(sys: ScaledSystem, x: Float64Array, normA: number, ph
   if (xn === 0) return 0;
   const rn = norm2(residual(sys.A, sys.n, sys.p, x, sys.c));
   const cn = norm2(sys.c);
-  return EPS * (phi * normA + (phi * cn) / xn + (normA * rn * invMin2) / xn);
+  return BACKWARD_ERROR_FACTOR * EPS * (phi * normA + (phi * cn) / xn + (normA * rn * invMin2) / xn);
+}
+
+/**
+ * The data perturbation that the computed coefficients are exact for is a few eps, not one: the two centering passes,
+ * the pivoted QR and the Jacobi rotations each add rounding of order eps. Measured against exact rational solutions
+ * (2,490 random near-collinear and large-offset problems, n = 6 to 2,000, p = 1 to 5, alpha = 0 to 100), the error
+ * reached 2.6 times the bound with factor 1 on well-conditioned problems and 0.73 times it on ill-conditioned ones;
+ * with 4 the bound is above every measured error, so the message's estimate is an upper estimate.
+ */
+const BACKWARD_ERROR_FACTOR = 4;
+
+/** x.toExponential(1), rounded up, so a printed bound is never below the computed one. Exported for tests. */
+export function upperExp(x: number): string {
+  const s = x.toExponential(1);
+  if (!(Number(s) < x)) return s;
+  const [m, e] = s.split("e") as [string, string];
+  const up = Math.round(Number(m) * 10 + 1) / 10;
+  return up >= 10 ? `1.0e${Number(e) + 1 >= 0 ? "+" : ""}${Number(e) + 1}` : `${up.toFixed(1)}e${e}`;
 }
 
 function residual(A: Float64Array, n: number, p: number, x: Float64Array, c: Float64Array): Float64Array {
@@ -228,14 +252,21 @@ function constantFeatureWarning(sys: ScaledSystem, warnings: FitWarning[]): void
 }
 
 function finish(sys: ScaledSystem, coefScaled: Float64Array, warnings: FitWarning[]): LinearFit {
-  const { p, sa, sy, xMean, yMean } = sys;
+  const { p, sa, sy, xMean, xMeanLo, yMean, yMeanLo } = sys;
   const coef = new Float64Array(p);
   const ratio = sa / sy;
   for (let j = 0; j < p; j++) coef[j] = coefScaled[j]! * ratio;
   let intercept = 0;
   if (sys.fitIntercept) {
-    intercept = yMean;
-    for (let j = 0; j < p; j++) intercept -= xMean[j]! * coef[j]!;
+    // b = mean(y) - mean(X) . coef with the same two-part means the data were centered with: the large parts cancel
+    // first (error ~eps * (|ymean| + sum |xmean_j coef_j|), the scale of b's own condition), then the low parts.
+    let hi = yMean;
+    let lo = yMeanLo;
+    for (let j = 0; j < p; j++) {
+      hi -= xMean[j]! * coef[j]!;
+      lo -= xMeanLo[j]! * coef[j]!;
+    }
+    intercept = hi + lo;
   }
   if (!Number.isFinite(intercept) || !Number.isFinite(maxAbsOf(coef))) {
     throw new NumericalError("The solution overflowed the double-precision range; rescale the inputs.");
@@ -272,8 +303,8 @@ export interface LogisticFit {
  * Solver: Newton's method (not lbfgs), iterated until the step / gradient reaches the floating-point floor, so the
  * result is the optimum itself; sklearn's lbfgs with tol=1e-4 stops measurably short of it. `nIter` counts Newton
  * iterations (<= maxIter). `converged` is true when that floor was reached (the gradient cannot be reduced further in
- * floating point), or when the line search stalled with max |gradient| of sklearn's objective <= tol; reaching maxIter
- * is never converged. Otherwise a "convergence" warning is added. `tol` does not stop the iteration early.
+ * floating point), including by the last step that maxIter allows, or when the line search stalled with max |gradient|
+ * of sklearn's objective <= tol; stopping at maxIter short of the floor is never converged, whatever tol. Otherwise a "convergence" warning is added. `tol` does not stop the iteration early.
  * Multinomial coefficients and intercepts sum to zero over classes (the representative lbfgs started from zero
  * converges to).
  *
@@ -376,8 +407,8 @@ export function fitLogisticInternal(
     }
   }
   const gradMax = prob.originalGradMaxAbs(res.g);
-  // Converged = the Newton iteration reached its floating-point floor. Reaching maxIter is never reported as converged,
-  // whatever the gradient. `tol` only rescues a stalled line search (no further decrease of f is representable) whose
+  // Converged = the Newton iteration reached its floating-point floor (possibly with its last allowed step). Stopping at
+  // maxIter short of the floor is never reported as converged, whatever the gradient against tol. `tol` only rescues a stalled line search (no further decrease of f is representable) whose
   // gradient already satisfies sklearn's criterion max |gradient| <= tol.
   const converged = res.converged || (res.stalled && gradMax <= tol);
   if (!converged) {

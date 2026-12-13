@@ -1,7 +1,7 @@
 // 0.2.0 regressions found by an external review: near-collinear least squares with columns of very different
 // scales, the rank cutoff, ill-conditioned unpenalized logistic regression, and logistic convergence for large n.
 import { describe, expect, it } from "vitest";
-import { fitLeastSquares, fitLogisticInternal, fitRidge, ILL_CONDITIONED_BOUND } from "../../src/internal/solvers.js";
+import { fitLeastSquares, fitLogisticInternal, fitRidge } from "../../src/internal/solvers.js";
 import { LogisticProblem } from "../../src/internal/optimize/logistic.js";
 import { newton } from "../../src/internal/optimize/newton.js";
 import { dense, rng } from "./helpers.js";
@@ -26,7 +26,7 @@ const NC_EXACT: Record<string, readonly number[]> = {
 function expectWarnedOrAccurate(coef: Float64Array, warnings: readonly { code: string }[], exact: readonly number[]): void {
   const warned = codes(warnings).some((c) => c === "ill-conditioned" || c === "rank-deficient");
   const err = Math.hypot(...exact.map((e, j) => coef[j]! - e)) / Math.hypot(...exact);
-  if (!warned) expect(err).toBeLessThanOrEqual(10 * ILL_CONDITIONED_BOUND);
+  if (!warned) expect(err).toBeLessThanOrEqual(1e-6); // fixed: 10x the documented threshold 1e-7, not tied to ILL_CONDITIONED_BOUND
 }
 
 describe("near-collinear, columns 1e6 apart: no 'ill-conditioned' warning => coefficients accurate", () => {

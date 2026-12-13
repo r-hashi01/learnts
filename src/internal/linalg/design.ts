@@ -23,14 +23,35 @@ export function robustMean(n: number, at: (i: number) => number): number {
 export interface CenteredDesign {
   /** Column-major n x p (centered when fitIntercept). */
   readonly A: Float64Array;
+  /** Column means as unevaluated sums xMean[j] + xMeanLo[j] (see `centerInPlace`); zeros without an intercept. */
   readonly xMean: Float64Array;
+  readonly xMeanLo: Float64Array;
   /** Columns whose values are all identical. */
   readonly constantColumns: readonly number[];
+}
+
+/**
+ * Second centering pass on `out[off .. off + n)`, which holds x_i - hi for hi = fl(mean): subtracts and returns
+ * lo = mean(x_i - hi). The mean of x is hi + lo to about eps * |lo|.
+ *
+ * Why: a double hi carries an error of up to eps * |mean| / 2. When the mean is much larger than the spread s of the
+ * values (mean / s ~ 1e10), that error is a constant shift of the centered column of relative size eps * |mean| / s,
+ * far above eps, and it moves least-squares coefficients by up to ~1% without entering any perturbation bound
+ * (7 points x = 2^30 + k 2^-22 with exact coefficients [3, -2] gave [2.967, -2.010]). The differences x_i - hi are
+ * exact whenever hi is within a factor of 2 of x_i (Sterbenz), so lo is computed to working precision and the
+ * remaining error is a relative perturbation of size ~eps of the centered values, which the bound covers.
+ */
+export function centerInPlace(out: Float64Array, off: number, n: number): number {
+  let lo = 0;
+  for (let i = 0; i < n; i++) lo += out[off + i]! / n;
+  if (lo !== 0) for (let i = 0; i < n; i++) out[off + i]! -= lo;
+  return lo;
 }
 
 export function centeredDesign(data: Float64Array, n: number, p: number, fitIntercept: boolean): CenteredDesign {
   const A = new Float64Array(n * p);
   const xMean = new Float64Array(p);
+  const xMeanLo = new Float64Array(p);
   const constantColumns: number[] = [];
   for (let j = 0; j < p; j++) {
     const first = data[j]!;
@@ -39,9 +60,11 @@ export function centeredDesign(data: Float64Array, n: number, p: number, fitInte
     if (constant) constantColumns.push(j);
     const m = fitIntercept ? robustMean(n, (i) => data[i * p + j]!) : 0;
     xMean[j] = m;
-    for (let i = 0; i < n; i++) A[i + j * n] = data[i * p + j]! - m;
+    const off = j * n;
+    for (let i = 0; i < n; i++) A[off + i] = data[i * p + j]! - m;
+    if (fitIntercept && !constant) xMeanLo[j] = centerInPlace(A, off, n);
   }
-  return { A, xMean, constantColumns };
+  return { A, xMean, xMeanLo, constantColumns };
 }
 
 /** max |v_i|; NaN if any entry is NaN (so finiteness checks on the result catch it). */

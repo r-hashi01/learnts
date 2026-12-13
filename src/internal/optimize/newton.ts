@@ -256,5 +256,8 @@ export function newton(prob: SmoothConvexProblem, opts: NewtonOptions): NewtonRe
       break;
     }
   }
+  // The floor test sits at the top of the loop, so a run whose last allowed step reached the floor would otherwise be
+  // reported as not converged when maxIter is exactly the number of steps it needs.
+  if (!converged && !stalled && maxAbs(g) <= 1e-13 * g0) converged = true;
   return { x, f, g, nIter, converged, stalled };
 }
