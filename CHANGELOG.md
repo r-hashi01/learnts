@@ -4,6 +4,43 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
+## [0.1.3] - 2026-12-13
+
+### Fixed
+
+- `LinearRegression` and `Ridge`: on nearly collinear designs with very different column scales, the
+  coefficients could be wrong (0.4% on a 12-point example) without an `"ill-conditioned"` warning. TODO(numerics)
+- `LogisticRegression` (multiclass): TODO(numerics) a fit could run to `maxIter` (tens of seconds on
+  50,000 x 20 with 3 classes) and still report `converged: true` without a warning.
+- `r2Score` and `score()` returned 1 or NaN when the values were beyond about 1e+-75 (sum-of-squares
+  under/overflow); they now return the same value at any scale. `meanSquaredError` no longer returns
+  Infinity when only the sum overflows, and weighted classification metrics no longer return NaN for
+  huge weights.
+- The README said fitted models are immutable, but fitted scaler arrays could be written. Unfitted
+  models and every array on fitted models are now frozen.
+
+### Changed
+
+- **Unknown option keys throw `ValidationError`** in every constructor and function (before, they were
+  silently ignored, so `{ random_state: 0 }` gave a different split on each call and
+  `precisionScore(..., { pos_label: 0 })` returned the score of class 1). The message names the camelCase
+  key (`did you mean "randomState"?`) or says that the scikit-learn option is not supported. A key whose
+  value is `undefined` counts too. Pass only the options a function accepts.
+- Unfitted models and fitted arrays are frozen: assigning to them, or adding fields in a subclass, throws
+  `TypeError` (ES modules are strict).
+- Option types are written `?: T | undefined`, so they type-check under `exactOptionalPropertyTypes`.
+- Every entry point has a `"default"` export condition (the same ES module), so `require()` works on
+  Node 20.19+ and 22.12+ (require of ES modules). ES module resolution is unchanged.
+- Error messages: a 1-D `X` now shows how to pass one sample (`[[x0, x1, ...]]`); bad values are
+  described with their type (`got "1" (a string)`). `FitWarning["code"]` lists `"separation"`.
+
+### Documentation
+
+- README: regression example, porting table from scikit-learn (including `fitTransform` returning
+  `{ model, transformed }`), errors and warning codes, performance by size, saving models (not yet
+  possible; planned for 0.2), module formats and browsers, and measured probability differences from
+  scikit-learn (the earlier "~1e-3" was too small). The README examples run as tests.
+
 ## [0.1.2] - 2026-12-10
 
 ### Fixed

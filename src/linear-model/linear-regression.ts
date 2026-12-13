@@ -5,6 +5,7 @@ import { fitLeastSquares } from "../internal/solvers.js";
 import { r2Score } from "../metrics/regression.js";
 import { checkBoolean, checkPredictX, freezeWarnings, linearScores } from "./_common.js";
 
+/** Hyperparameters of {@link LinearRegression} (sklearn `LinearRegression(...)`). Omitted fields take their defaults; unknown keys are rejected. */
 export interface LinearRegressionParams {
   /** Fit an intercept. Default true. */
   readonly fitIntercept?: boolean | undefined;
@@ -16,6 +17,7 @@ export interface LinearRegressionParams {
  * warning is recorded in `FittedLinearRegression.warnings`.
  */
 export class LinearRegression {
+  /** Whether an intercept is fitted (sklearn `fit_intercept`). Default true. */
   readonly fitIntercept: boolean;
   constructor(params: LinearRegressionParams = {}) {
     checkOptions(params, "LinearRegression", ["fitIntercept"], {
@@ -43,6 +45,7 @@ export class LinearRegression {
 export class FittedLinearRegression {
   /** @internal */
   constructor(
+    /** The `fitIntercept` this model was fitted with. */
     readonly fitIntercept: boolean,
     /** sklearn `coef_` (length nFeatures). */
     readonly coef: readonly number[],
@@ -52,7 +55,12 @@ export class FittedLinearRegression {
     readonly rank: number,
     /** sklearn `singular_` */
     readonly singularValues: readonly number[],
+    /** Number of features (columns) seen by `fit` (sklearn `n_features_in_`). */
     readonly nFeaturesIn: number,
+    /**
+     * Conditions detected by `fit` that did not stop it (e.g. `rank-deficient`, `ill-conditioned`); empty when there are none. Frozen.
+     * sklearn has no such attribute: it emits Python warnings, if anything.
+     */
     readonly warnings: readonly FitWarning[],
   ) {
     Object.freeze(this);

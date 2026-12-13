@@ -3,6 +3,7 @@ import { checkSameLength, toVector } from "../core/matrix.js";
 import type { VectorLike } from "../core/types.js";
 import { ldexp, pairwiseSum, rescaleExponent, scaleByPow2, weightedMean } from "./_numeric.js";
 
+/** Options of {@link meanSquaredError} (sklearn keyword arguments); {@link R2ScoreOptions} extends it. Unknown keys are rejected. */
 export interface RegressionMetricOptions {
   /**
    * Per-sample weights, same length as `yTrue`. Must be finite (sklearn lets NaN through and returns
@@ -58,6 +59,7 @@ export function meanSquaredError(yTrue: VectorLike, yPred: VectorLike, options: 
   return yExp === 0 ? mse : ldexp(mse, 2 * yExp); // Infinity only when the true MSE exceeds the double range
 }
 
+/** Options of {@link r2Score} (sklearn `r2_score` keyword arguments). Unknown keys are rejected. */
 export interface R2ScoreOptions extends RegressionMetricOptions {
   /** Replace NaN / -Infinity from constant yTrue by 1 or 0, as sklearn `force_finite`. Default true. */
   readonly forceFinite?: boolean | undefined;

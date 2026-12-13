@@ -126,8 +126,10 @@ Where scikit-learn is silently wrong or permissive, learnts is stricter:
   `"rank-deficient"` warning (scikit-learn's Cholesky path returns rounding-dependent coefficients).
 - Rank-deficient or ill-conditioned least squares returns scikit-learn's minimum-norm solution with a
   `"rank-deficient"` / `"ill-conditioned"` warning in `fitted.warnings`.
-- `r2Score` with extreme magnitudes: TODO(numerics, ml) <!-- state what r2Score returns or throws for
-  inputs whose sums overflow or cancel (0.1.3 fix), and whether it differs from scikit-learn. -->
+- `r2Score` and `score()` give the same value at any scale of `yTrue` / `yPred` (and of `sampleWeight`):
+  values beyond about 1e+-75 are rescaled by a power of two first. scikit-learn returns 1.0 or NaN
+  there. Likewise `meanSquaredError` is `Infinity` only when the mean itself overflows, and weighted
+  classification metrics do not turn into NaN for huge weights.
 - NaN / Infinity in `sampleWeight`, a zero total weight, duplicate entries in `labels`, and mixed
   string/number labels throw `ValidationError`.
 - `null` never means "use the default". An option set to `null`, or an options / hyperparameter object
@@ -181,7 +183,6 @@ try {
 - `LogisticRegression({ penalty: "none" })` is fitted on perfectly separable data;
 - intermediate values or the solution overflow the double-precision range (rescale the inputs);
 - the SVD used by the least-squares solvers does not converge.
-- TODO(numerics, ml): the `r2Score` case, if 0.1.3 throws `NumericalError` for it (otherwise delete this line).
 
 **Warnings** are plain objects `{ code, message }` in `fitted.warnings` (empty when all is well).
 Nothing is printed. The codes are stable:

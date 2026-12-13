@@ -4,6 +4,7 @@ import type { MatrixLike } from "../core/types.js";
 import { columnSums, ldexp } from "../metrics/_numeric.js";
 import { checkFeatures, rowsOf } from "./_common.js";
 
+/** Hyperparameters of {@link StandardScaler} (sklearn `StandardScaler(...)`). Omitted fields take their defaults; unknown keys are rejected. */
 export interface StandardScalerParams {
   /** Center to zero mean. Default true. */
   readonly withMean?: boolean | undefined;
@@ -21,7 +22,9 @@ export interface StandardScalerParams {
  * features) get `scale = 1`, so they are centered but not divided by ~0.
  */
 export class StandardScaler {
+  /** Center each feature to zero mean (sklearn `with_mean`). Default true. */
   readonly withMean: boolean;
+  /** Divide each feature by its standard deviation (sklearn `with_std`). Default true. */
   readonly withStd: boolean;
   constructor(params: StandardScalerParams = {}) {
     checkOptions(params, "StandardScaler", ["withMean", "withStd"], { copy: "learnts never modifies its inputs; every call already works on a copy." }, "params");
@@ -31,6 +34,10 @@ export class StandardScaler {
     if (typeof this.withStd !== "boolean") throw new ValidationError(`withStd must be a boolean; got ${describeValue(this.withStd)}.`);
     Object.freeze(this);
   }
+  /**
+   * Compute the per-feature mean and population variance of `X` (nSamples >= 1, nFeatures >= 1), ignoring
+   * NaN (sklearn `fit`). Returns a new {@link FittedStandardScaler}; this object is not changed.
+   */
   fit(X: MatrixLike): FittedStandardScaler {
     const M = toDense(X, "X", { allowNaN: true });
     const { rows: n, cols: p, data } = M;
@@ -85,7 +92,7 @@ export class StandardScaler {
     }
     return new FittedStandardScaler(this.withMean, true, Array.from(mean), variance, scale, nSamplesSeen, p);
   }
-  /** Fit and transform in one call. */
+  /** `fit(X)` then `transform(X)` (sklearn `fit_transform`). Returns the fitted model and the transformed rows (nSamples, nFeatures). */
   fitTransform(X: MatrixLike): { readonly model: FittedStandardScaler; readonly transformed: number[][] } {
     const model = this.fit(X);
     return { model, transformed: model.transform(X) };
@@ -96,7 +103,9 @@ export class StandardScaler {
 export class FittedStandardScaler {
   /** @internal */
   constructor(
+    /** The `withMean` this model was fitted with. */
     readonly withMean: boolean,
+    /** The `withStd` this model was fitted with. */
     readonly withStd: boolean,
     /**
      * Per-feature mean of the non-NaN values (sklearn `mean_`). Also computed when only `withStd`
@@ -112,6 +121,7 @@ export class FittedStandardScaler {
      * same number of non-NaN values, otherwise the per-feature counts.
      */
     readonly nSamplesSeen: number | readonly number[],
+    /** Number of features (columns) seen by `fit` (sklearn `n_features_in_`). */
     readonly nFeaturesIn: number,
   ) {
     // The per-feature arrays are fresh copies owned by this model; freezing them makes "immutable" hold

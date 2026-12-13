@@ -32,8 +32,11 @@ export interface TrainTestSplitOptions {
 
 const SPLIT_OPTIONS = ["testSize", "trainSize", "randomState", "shuffle", "stratify"] as const;
 
+/** Row indices chosen by {@link trainTestSplitIndices}. Train and test are disjoint. */
 export interface SplitIndices {
+  /** Indices of the train rows, in selection order (with `shuffle`, sklearn's order; not sorted). */
   readonly train: number[];
+  /** Indices of the test rows, in selection order (with `shuffle`, sklearn's order; not sorted). */
   readonly test: number[];
 }
 
@@ -175,10 +178,15 @@ export function trainTestSplitIndices(nSamples: number, options: TrainTestSplitO
   return { test: perm.slice(0, nTest), train: perm.slice(nTest, nTest + nTrain) };
 }
 
+/** Result of {@link trainTestSplit}: sklearn's `X_train, X_test, y_train, y_test`, as new arrays. */
 export interface XYSplit<Y> {
+  /** Rows of X at the train indices, (nTrain, nFeatures). */
   readonly XTrain: number[][];
+  /** Rows of X at the test indices, (nTest, nFeatures). */
   readonly XTest: number[][];
+  /** Entries of y at the train indices (length nTrain), in the same order as XTrain. */
   readonly yTrain: Y[];
+  /** Entries of y at the test indices (length nTest), in the same order as XTest. */
   readonly yTest: Y[];
 }
 
@@ -189,6 +197,11 @@ export interface XYSplit<Y> {
  * else in learnts. `y` may hold labels or numeric targets (finite).
  */
 export function trainTestSplit<L extends Label>(X: MatrixLike, y: ReadonlyArray<L>, options?: TrainTestSplitOptions): XYSplit<L>;
+/**
+ * Split features and numeric targets (any numeric array, e.g. `Float64Array`) into random train and test
+ * subsets (sklearn `train_test_split(X, y, ...)`); `yTrain` / `yTest` are `number[]`. Rows are chosen by
+ * {@link trainTestSplitIndices}, so with an integer `randomState` the outputs equal sklearn's.
+ */
 export function trainTestSplit(X: MatrixLike, y: VectorLike, options?: TrainTestSplitOptions): XYSplit<number>;
 export function trainTestSplit(X: MatrixLike, y: ReadonlyArray<Label> | VectorLike, options: TrainTestSplitOptions = {}): XYSplit<Label> {
   checkOptions(options, "trainTestSplit", SPLIT_OPTIONS);

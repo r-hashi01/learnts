@@ -43,6 +43,7 @@ function zeroWeights(): never {
   throw new ValidationError("sampleWeight sums to zero; the weighted average is undefined.");
 }
 
+/** Options of {@link accuracyScore} (sklearn `accuracy_score` keyword arguments). Unknown keys are rejected. */
 export interface AccuracyOptions {
   /** Return the fraction (default true) or the count (weighted count with `sampleWeight`) of correct predictions. */
   readonly normalize?: boolean | undefined;
@@ -72,8 +73,17 @@ export function accuracyScore<L extends Label>(yTrue: LabelsLike<L>, yPred: Labe
   return ldexp(s, wExp);
 }
 
+/**
+ * Averaging of precision / recall / F1 (sklearn `average`; `average: null` gives one score per label).
+ * "binary" (default): the score of `posLabel` only. "micro": from counts summed over labels.
+ * "macro": unweighted mean over labels. "weighted": mean weighted by each label's support (true count).
+ */
 export type Average = "binary" | "micro" | "macro" | "weighted";
 
+/**
+ * Options of {@link precisionScore}, {@link recallScore} and {@link f1Score} (sklearn keyword arguments),
+ * besides `average`, which those functions take next to these. Unknown keys are rejected.
+ */
 export interface PrfOptions<L extends Label> {
   /**
    * Labels to report (average null) or average over (micro / macro / weighted), in this order. May
@@ -220,6 +230,7 @@ export function f1Score<L extends Label, A extends Average | null | undefined = 
   return prf("f1", yTrue, yPred, options) as PrfResult<A>;
 }
 
+/** Options of {@link confusionMatrix} (sklearn `confusion_matrix` keyword arguments). Unknown keys are rejected. */
 export interface ConfusionMatrixOptions<L extends Label> {
   /**
    * Row/column label order. Default: sorted union of yTrue and yPred. Samples whose true or predicted

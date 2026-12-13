@@ -1,10 +1,12 @@
 /** Base class of every error thrown by learnts. */
 export class LearntsError extends Error {
+  /** Always "LearntsError". */
   override name = "LearntsError";
 }
 
 /** The input is malformed: wrong shape, empty, ragged, non-finite, inconsistent lengths, bad option value. */
 export class ValidationError extends LearntsError {
+  /** Always "ValidationError". */
   override name = "ValidationError";
 }
 
@@ -14,6 +16,7 @@ export class ValidationError extends LearntsError {
  * Thrown instead of returning silently wrong numbers.
  */
 export class NumericalError extends LearntsError {
+  /** Always "NumericalError". */
   override name = "NumericalError";
 }
 

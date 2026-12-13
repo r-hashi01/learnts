@@ -5,6 +5,7 @@ import { fitRidge } from "../internal/solvers.js";
 import { r2Score } from "../metrics/regression.js";
 import { checkBoolean, checkPredictX, freezeWarnings, linearScores } from "./_common.js";
 
+/** Hyperparameters of {@link Ridge} (sklearn `Ridge(...)`). Omitted fields take their defaults; unknown keys are rejected. */
 export interface RidgeParams {
   /** L2 penalty strength, finite and >= 0. Default 1. */
   readonly alpha?: number | undefined;
@@ -14,7 +15,9 @@ export interface RidgeParams {
 
 /** Linear least squares with an L2 penalty `alpha * ||coef||^2` (sklearn `Ridge`; the intercept is not penalized). */
 export class Ridge {
+  /** L2 penalty strength (sklearn `alpha`), finite and >= 0. Default 1. */
   readonly alpha: number;
+  /** Whether an intercept is fitted (sklearn `fit_intercept`). Default true. */
   readonly fitIntercept: boolean;
   constructor(params: RidgeParams = {}) {
     checkOptions(params, "Ridge", ["alpha", "fitIntercept"], {
@@ -47,13 +50,20 @@ export class Ridge {
 export class FittedRidge {
   /** @internal */
   constructor(
+    /** The `alpha` this model was fitted with. */
     readonly alpha: number,
+    /** The `fitIntercept` this model was fitted with. */
     readonly fitIntercept: boolean,
     /** sklearn `coef_` (length nFeatures). */
     readonly coef: readonly number[],
     /** sklearn `intercept_` (0 when fitIntercept is false). */
     readonly intercept: number,
+    /** Number of features (columns) seen by `fit` (sklearn `n_features_in_`). */
     readonly nFeaturesIn: number,
+    /**
+     * Conditions detected by `fit` that did not stop it (e.g. `ill-conditioned`, `constant-feature`); empty when there are none. Frozen.
+     * sklearn has no such attribute: it emits Python warnings, if anything.
+     */
     readonly warnings: readonly FitWarning[],
   ) {
     Object.freeze(this);

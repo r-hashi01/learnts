@@ -3,6 +3,7 @@ import { toDense } from "../core/matrix.js";
 import type { MatrixLike } from "../core/types.js";
 import { TEN_EPS, checkFeatures, rowsOf } from "./_common.js";
 
+/** Hyperparameters of {@link MinMaxScaler} (sklearn `MinMaxScaler(...)`). Omitted fields take their defaults; unknown keys are rejected. */
 export interface MinMaxScalerParams {
   /** Target range `[min, max]`, finite with min < max. Default [0, 1]. */
   readonly featureRange?: readonly [number, number] | undefined;
@@ -22,7 +23,9 @@ export interface MinMaxScalerParams {
  * the correct value in the feature range (sklearn returns a zero column there).
  */
 export class MinMaxScaler {
+  /** Target range `[min, max]` (sklearn `feature_range`), a frozen copy. Default [0, 1]. */
   readonly featureRange: readonly [number, number];
+  /** Clip transformed values to featureRange (sklearn `clip`). Default false. */
   readonly clip: boolean;
   constructor(params: MinMaxScalerParams = {}) {
     checkOptions(params, "MinMaxScaler", ["featureRange", "clip"], { copy: "learnts never modifies its inputs; every call already works on a copy." }, "params");
@@ -41,6 +44,10 @@ export class MinMaxScaler {
     if (typeof this.clip !== "boolean") throw new ValidationError(`clip must be a boolean; got ${describeValue(this.clip)}.`);
     Object.freeze(this);
   }
+  /**
+   * Compute the per-feature minimum and maximum of `X` (nSamples >= 1, nFeatures >= 1), ignoring NaN
+   * (sklearn `fit`). Returns a new {@link FittedMinMaxScaler}; this object is not changed.
+   */
   fit(X: MatrixLike): FittedMinMaxScaler {
     const { rows: n, cols: p, data } = toDense(X, "X", { allowNaN: true });
     const dataMin = new Array<number>(p).fill(Number.NaN);
@@ -74,6 +81,7 @@ export class MinMaxScaler {
     }
     return new FittedMinMaxScaler(this.featureRange, this.clip, dataMin, dataMax, dataRange, scale, min, n, p);
   }
+  /** `fit(X)` then `transform(X)` (sklearn `fit_transform`). Returns the fitted model and the transformed rows (nSamples, nFeatures). */
   fitTransform(X: MatrixLike): { readonly model: FittedMinMaxScaler; readonly transformed: number[][] } {
     const model = this.fit(X);
     return { model, transformed: model.transform(X) };
@@ -84,7 +92,9 @@ export class MinMaxScaler {
 export class FittedMinMaxScaler {
   /** @internal */
   constructor(
+    /** The `featureRange` this model was fitted with. */
     readonly featureRange: readonly [number, number],
+    /** The `clip` this model was fitted with. */
     readonly clip: boolean,
     /** Per-feature minimum of the non-NaN values (sklearn `data_min_`). */
     readonly dataMin: readonly number[],
@@ -98,6 +108,7 @@ export class FittedMinMaxScaler {
     readonly min: readonly number[],
     /** Number of rows seen, NaN or not (sklearn `n_samples_seen_`). */
     readonly nSamplesSeen: number,
+    /** Number of features (columns) seen by `fit` (sklearn `n_features_in_`). */
     readonly nFeaturesIn: number,
   ) {
     // Fresh per-feature arrays owned by this model: frozen so "immutable" holds at run time too.
