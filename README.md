@@ -72,7 +72,16 @@ Matrices can be `number[][]`, `Float64Array[]`, or a row-major `{ rows, cols, da
   spellings get a suggestion:
   `Unknown option "random_state" for trainTestSplit. learnts uses camelCase names: did you mean "randomState"?`.
   scikit-learn options that learnts does not have (for example `solver` on `LogisticRegression`) are
-  named as unsupported, with the reason.
+  named as unsupported, with the reason. Inherited enumerable keys are checked like own keys.
+- **Extra positional arguments throw.** A method or function given more positional arguments than it
+  declares throws `ValidationError` (even when the extra value is `undefined`). There is no
+  `sampleWeight` in `fit` or `score`, so scikit-learn's `fit(X, y, sample_weight)` and
+  `score(X, y, sample_weight)` are rejected instead of silently running unweighted; for a weighted score
+  use `r2Score(y, fitted.predict(X), { sampleWeight })` (regressors) or
+  `accuracyScore(y, fitted.predict(X), { sampleWeight })` (`LogisticRegression`). Scalers' `fit` /
+  `fitTransform` take only `X`. Pass methods as callbacks through an arrow function
+  (`batches.map((X) => fitted.predict(X))`), not `batches.map(fitted.predict, fitted)`, which passes
+  the index and the array as extra arguments.
 - **Plain arrays in, plain arrays out.** Matrices are `number[][]`, `Float64Array[]`, or a `DenseMatrix`.
   Vectors are `number[]` or any typed array. No numpy needed. Outputs are `number[]` / `number[][]`.
 - **Labels keep their type.** A classifier fitted on `"cat" | "dog"` labels predicts `("cat" | "dog")[]`.
@@ -99,7 +108,7 @@ Matrices can be `number[][]`, `Float64Array[]`, or a row-major `{ rows, cols, da
 | `ConvergenceWarning` printed by Python | `fitted.warnings` / `fitted.converged` | nothing is printed |
 | `None` as an option value | omit the option | `null` throws; `penalty=None` is `penalty: "none"` |
 | `mean_squared_error(..., squared=False)` | `Math.sqrt(meanSquaredError(...))` | `squared` was removed in scikit-learn 1.6 and throws here |
-| `pickle` / `joblib.dump` | not available in 0.1 | see [Saving and loading models](#saving-and-loading-models) |
+| `pickle` / `joblib.dump` | not available in 0.2 (planned for 0.3) | see [Saving and loading models](#saving-and-loading-models) |
 
 ## Behaviour that intentionally differs from scikit-learn 1.6.1
 
@@ -141,7 +150,7 @@ Where scikit-learn is silently wrong or permissive, learnts is stricter:
 - `trainTestSplit` with an integer `randomState` returns exactly the indices scikit-learn 1.6.1 returns
   (numpy's legacy `RandomState` is ported), with or without `stratify`.
 
-v0.1 limits: regression targets are 1-D, `fit` takes no `sampleWeight`, LogisticRegression supports
+0.2 limits: regression targets are 1-D, `fit` takes no `sampleWeight`, LogisticRegression supports
 `penalty: "l2" | "none"` only, and fitted models cannot be saved and restored (see below).
 
 ## Errors and warnings
@@ -273,6 +282,10 @@ to rounding (about 1e-15), not bit-for-bit.
 **Node, CommonJS**: the package is ESM-only, but `require` works on Node versions where `require(esm)` is
 enabled by default (20.19+, 22.12+, and 23+). Tested on Node 22.23, 23.6, 24.22 and 26.13. On older
 Node (for example 18 or 20.6) `require` fails with `ERR_REQUIRE_ESM`; use `await import(...)` instead.
+Jest's default CommonJS mode does not use Node's `require(esm)` on Node 22 and fails with "Must use
+import to load ES Module": run Jest in its ES module mode (`NODE_OPTIONS=--experimental-vm-modules`
+with `.mjs` tests or `"type": "module"`). Jest's own message says Node 24.9+ supports `require` here;
+that is not tested.
 
 ```js
 // example.cjs

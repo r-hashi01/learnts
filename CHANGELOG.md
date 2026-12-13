@@ -32,13 +32,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-The first two entries are breaking changes (hence a minor version; see above).
+The first three entries are breaking changes (hence a minor version; see above).
 
 - **Unknown option keys throw `ValidationError`** in every constructor and function (before, they were
   silently ignored, so `{ random_state: 0 }` gave a different split on each call and
   `precisionScore(..., { pos_label: 0 })` returned the score of class 1). The message names the camelCase
   key (`did you mean "randomState"?`) or says that the scikit-learn option is not supported. A key whose
   value is `undefined` counts too. Pass only the options a function accepts.
+- **Extra positional arguments throw `ValidationError`** in every public constructor, method and
+  function (before, they were ignored, so scikit-learn's `fit(X, y, sample_weight)` fitted unweighted and
+  `score(X, y, sample_weight)` returned the unweighted score). An extra `undefined` counts too, and so do
+  callbacks such as `batches.map(fitted.predict, fitted)` (use `batches.map((X) => fitted.predict(X))`).
+  Scalers' `fit(X, y)` and `transform(X, copy)` are rejected. Inherited enumerable option keys are now
+  checked like own keys.
 - Unfitted models and fitted arrays are frozen: assigning to them, or adding fields in a subclass, throws
   `TypeError` (ES modules are strict).
 - Option types are written `?: T | undefined`, so they type-check under `exactOptionalPropertyTypes`.
@@ -49,6 +55,7 @@ The first two entries are breaking changes (hence a minor version; see above).
 
 ### Documentation
 
+- `npm pack` builds `dist` first (`prepack`), so a pack from a fresh clone contains the build.
 - README: regression example, porting table from scikit-learn (including `fitTransform` returning
   `{ model, transformed }`), errors and warning codes, performance by size, saving models (not yet
   possible; planned for the next minor version, 0.3), module formats and browsers, and measured probability differences from
