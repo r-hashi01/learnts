@@ -33,23 +33,28 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./preprocessing": {
       "types": "./dist/preprocessing/index.d.ts",
-      "import": "./dist/preprocessing/index.js"
+      "import": "./dist/preprocessing/index.js",
+      "default": "./dist/preprocessing/index.js"
     },
     "./model-selection": {
       "types": "./dist/model-selection/index.d.ts",
-      "import": "./dist/model-selection/index.js"
+      "import": "./dist/model-selection/index.js",
+      "default": "./dist/model-selection/index.js"
     },
     "./linear-model": {
       "types": "./dist/linear-model/index.d.ts",
-      "import": "./dist/linear-model/index.js"
+      "import": "./dist/linear-model/index.js",
+      "default": "./dist/linear-model/index.js"
     },
     "./metrics": {
       "types": "./dist/metrics/index.d.ts",
-      "import": "./dist/metrics/index.js"
+      "import": "./dist/metrics/index.js",
+      "default": "./dist/metrics/index.js"
     },
     "./package.json": "./package.json"
   },

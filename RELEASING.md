@@ -19,8 +19,10 @@ only when the npm account owner approves it with 2FA. Pushing a tag does nothing
 
 | who | what |
 |---|---|
-| maintainer (the guild's 棟梁) | decides when and which version is released; opens the release pull request (version, `CHANGELOG.md`, inspected values); after the inspectors' PASS of the pull request head, sets the commit status `inspection` on that head; merges it with `gh-guild`, naming the inspected head (`sha=`); reads the Release run through annotations; fills in the first four lines of the approval block and sends it to the owner; reads the version back after the approval |
-| inspectors | judge the package (content sha256, file count) and the pull request head |
+| maintainer | decides when and which version is released; opens the release pull request (version, `CHANGELOG.md`, inspected values) and stops there: does not set the commit status `inspection`; when the owner's intake asks, merges it with `gh-guild`, naming the head that has `inspection` (`sha=`); reads the Release run through annotations; fills in the first four lines of the approval block and sends it to the owner; reads the version back after the approval |
+| inspectors (in the build team) | judge the package (content sha256, file count) and the pull request head |
+| external verifiers (outside the build team) | judge the pull request head too, without the build team's records; called by the owner's intake, not by the maintainer |
+| the owner's intake (outside the build team) | calls the external verifiers; after the PASS of both the inspectors and the external verifiers on the same head, sets the commit status `inspection` on that head and asks the maintainer to merge it |
 | workflow | everything between the merge and the stage (below); creates the tag |
 | **npm account owner** | pastes the approval block (it checks the staged tarball and approves with 2FA only if the checks pass), or the reject block when asked. Nothing else per release |
 
@@ -78,7 +80,7 @@ more): if it cannot be generated, the stage fails instead of going out without i
 repository variables (`NPM_PUBLISH_MODE` and `NPM_PROVENANCE` are gone, with the direct `npm publish`
 mode, the read-back job and the first-publish path for 0.1.1).
 
-All of these, and the plan's rules, are exercised by `node scripts/release/test/selftest.mjs` (42 cases on
+All of these, and the plan's rules, are exercised by `node scripts/release/test/selftest.mjs` (on
 throwaway SHA-256 repositories with a mocked registry; CI runs it in `check (Node 24)`).
 
 ## Which merge is a release
@@ -242,8 +244,9 @@ two-factor authentication and disallow tokens" (staging keeps working; it does n
 
 ## Releasing a version (0.1.3 and later)
 
-The maintainer's steps. Commands run in a clone of `r-hashi01/learnts`; `gh-guild` is the guild's only
-way to GitHub ("GitHub settings", "How the guild runs them").
+The maintainer's steps, except step 3 (the owner's intake sets `inspection`). Commands run in a clone of
+`r-hashi01/learnts`; `gh-guild` is the guild's only way to GitHub ("GitHub settings", "How the guild runs
+them").
 
 1. **Release pull request.** On a branch from `main`: `npm version V --no-git-tag-version`, add
    `## [V] - YYYY-MM-DD` to `CHANGELOG.md`, commit; `npm ci && npm run check && node scripts/release/pack.mjs`
@@ -261,8 +264,10 @@ way to GitHub ("GitHub settings", "How the guild runs them").
 2. **CI of the pull request.** When it is green ("Reading a run", block 1 with the head), read `check (Node
    24)`: block 2 shows the notice `release plan` (it must say `release=true version=V`); block 3 compares
    its `pack values` with the inspected values of V (`pack values OK`) and checks `head=` is the head.
-3. **Inspection.** The inspectors judge the pull request head (the workflow and script changes included,
-   if any). With their PASS, set the status on exactly that head:
+3. **Inspection (the owner's intake).** The inspectors judge the pull request head (the workflow and
+   script changes included, if any), and so do the external verifiers (outside the build team) whom the
+   owner's intake calls. The maintainer stops here and does not set the status. With the PASS of both on
+   exactly that head, the owner's intake sets the status on it and asks the maintainer to merge:
 
    ```sh
    head=PR_HEAD
@@ -270,11 +275,12 @@ way to GitHub ("GitHub settings", "How the guild runs them").
    gh-guild api -X POST "repos/r-hashi01/learnts/statuses/$head" -f state=success -f context=inspection -f description="$judgment" --jq '"\(.context) \(.state) \(.description)"'
    ```
 
-   `judgment` is a short name of the records (at most 140 characters). If the head changes afterwards
-   (new commits, or brought up to date with `main`), it needs a new judgment and a new status: the
+   `judgment` is a short name of both records (at most 140 characters). If the head changes afterwards
+   (new commits, or brought up to date with `main`), it needs new judgments of both and a new status: the
    ruleset requires `inspection` on the head that is merged, and the branch to be up to date.
-4. **Merge**, naming the inspected head; GitHub refuses (HTTP 409) if the head has moved, and the ruleset
-   refuses any method but "merge" and any head without the required checks:
+4. **Merge** (the maintainer, when the owner's intake asks), naming the head that has `inspection`; GitHub
+   refuses (HTTP 409) if the head has moved, and the ruleset refuses any method but "merge" and any head
+   without the required checks:
 
    ```sh
    n=PR_NUMBER
@@ -431,7 +437,7 @@ starts with `staged`.)
 
 If a run cannot be read (`gh-guild` refused, `api.github.com` not reachable, the answers stay cut off, or a
 notice is missing), the maintainer does not ask the owner to read it: the release stops at that step and
-the problem goes to the guild's 聞き取り役 (intake). The owner's approval block checks the staged tarball
+the problem goes to the owner's intake. The owner's approval block checks the staged tarball
 against the inspected content by itself, so safety does not depend on reading the run.
 
 ## Approving a staged version (npm account owner)
@@ -626,8 +632,9 @@ repository ever moves to an organization, this ruleset can be added (the JSON wa
 deletion" (same id; it is renamed). `allowed_merge_methods: ["merge"]` keeps the merge commit whose second
 parent is the inspected head (guard check 4). The required checks are CI's job names, from GitHub Actions
 (`integration_id` 15368, so another app's check of the same name does not count), and `inspection`, the
-commit status the maintainer sets with `gh-guild` (any source; see the note below). `strict` requires the
-head to be up to date with `main`. No bypass: binds the account owner too.
+commit status the owner's intake (outside the build team) sets with `gh-guild` after the inspectors and the
+external verifiers pass the head (any source; see the note below). `strict` requires the head to be up to
+date with `main`. No bypass: binds the account owner too.
 
 ```sh
 (
@@ -673,7 +680,9 @@ Note on `inspection`: a commit status can be set by anything holding a token wit
 including a workflow in a pull request that asks for that permission. The ruleset cannot tie a status to a
 user token (`integration_id` names GitHub Apps). So `inspection` guards against a mistake (merging a head
 nobody judged), not against a pull request written to forge it; that is what the inspection of the head
-(which sees every workflow change) and the inspected content check in the release run are for.
+(which sees every workflow change) and the inspected content check in the release run are for. `gh-guild`
+does not refuse `POST statuses` and always acts as the same account, so that the maintainer does not set
+`inspection` is the guild's rule, not something GitHub or `gh-guild` enforces.
 
 Check 3 and 4 (read-only; one ruleset of each name, and no other ruleset):
 
@@ -749,3 +758,6 @@ declare their permissions; this covers workflows added later)
   error names the row of "When a release run fails" it means; the selftest runs the `tag` job's own lines
   from `release.yml` and fails if `plan.mjs` does not recognise the tag, and checks the RELEASING.md
   headings and rows the scripts name; step 5 reads the tag back.
+- With 0.1.3: `inspection` is set by the owner's intake (outside the build team) after the inspectors and
+  the external verifiers (outside the build team) pass the head, no longer by the maintainer, who merges
+  when asked.
