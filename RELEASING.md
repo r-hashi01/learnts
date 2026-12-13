@@ -6,7 +6,7 @@ The npm package is **`@r-hashi01/learnts`** (the unscoped `learnts` is refused b
 `learn_ts`). `v0.1.0` is a git tag only; the first version on npm is **0.1.1**, published by hand; 0.1.2
 was the first version staged by CI. The workflows and release scripts take the name from `package.json`.
 
-**From 0.1.3 on, a version is released by merging its release pull request into `main`.** Every push to
+**From 0.2.0 on, a version is released by merging its release pull request into `main`.** Every push to
 `main` runs [`.github/workflows/release.yml`](.github/workflows/release.yml). If `package.json` has a
 version `V` whose tag `v<V>` does not exist yet, the run checks the merge, builds, checks that the packed
 content is the inspected one, smoke-tests it, creates the annotated tag `v<V>` at the merge commit and
@@ -19,8 +19,10 @@ only when the npm account owner approves it with 2FA. Pushing a tag does nothing
 
 | who | what |
 |---|---|
-| maintainer (the guild's 棟梁) | decides when and which version is released; opens the release pull request (version, `CHANGELOG.md`, inspected values); after the inspectors' PASS of the pull request head, sets the commit status `inspection` on that head; merges it with `gh-guild`, naming the inspected head (`sha=`); reads the Release run through annotations; fills in the first four lines of the approval block and sends it to the owner; reads the version back after the approval |
-| inspectors | judge the package (content sha256, file count) and the pull request head |
+| maintainer | decides when and which version is released; opens the release pull request (version, `CHANGELOG.md`, inspected values) and stops there: does not set the commit status `inspection`; when the owner's intake asks, merges it with `gh-guild`, naming the head that has `inspection` (`sha=`); reads the Release run through annotations; fills in the first four lines of the approval block and sends it to the owner; reads the version back after the approval |
+| inspectors (in the build team) | judge the package (content sha256, file count) and the pull request head |
+| external verifiers (outside the build team) | judge the pull request head too, without the build team's records; called by the owner's intake, not by the maintainer |
+| the owner's intake (outside the build team) | calls the external verifiers; after the PASS of both the inspectors and the external verifiers on the same head, sets the commit status `inspection` on that head and asks the maintainer to merge it |
 | workflow | everything between the merge and the stage (below); creates the tag |
 | **npm account owner** | pastes the approval block (it checks the staged tarball and approves with 2FA only if the checks pass), or the reject block when asked. Nothing else per release |
 
@@ -30,11 +32,10 @@ or approve workflow runs, and does not create, push or move tags. `gh-guild` ref
 runs (`workflows/<id>/dispatches`, `runs/<id>/approve`, `pending_deployments`), re-running a run or job
 (`POST actions/runs/<id>/rerun`, `actions/runs/<id>/rerun-failed-jobs`, `actions/jobs/<id>/rerun`), and
 creating a ref with `POST git/refs` and moving one with `PATCH`/`PUT` on `git/refs/heads|tags/…`; the
-re-runs and `POST git/refs` since 2026-12-13. It does not refuse every way to a tag or a re-run:
-`POST releases` with a new `tag_name` creates a lightweight tag (`plan` would then fail, nothing staged), and
-re-requesting a check suite or check run is let through (whether that re-runs Actions jobs is not
-checked). A `git push` of a tag is outside `gh-guild` too. The guild sends none of these: that part stays
-the guild's rule.
+re-runs and `POST git/refs` since 2026-12-13. Since later on 2026-12-13 it also refuses every
+non-GET call on `releases` (a new `tag_name` would create a lightweight tag) and re-requesting a check
+suite or check run (`POST check-suites|check-runs/<id>/rerequest`). A `git push` of a tag is outside
+`gh-guild`; the guild does not do it: that part stays the guild's rule.
 
 ## What the release workflow does
 
@@ -78,7 +79,7 @@ more): if it cannot be generated, the stage fails instead of going out without i
 repository variables (`NPM_PUBLISH_MODE` and `NPM_PROVENANCE` are gone, with the direct `npm publish`
 mode, the read-back job and the first-publish path for 0.1.1).
 
-All of these, and the plan's rules, are exercised by `node scripts/release/test/selftest.mjs` (42 cases on
+All of these, and the plan's rules, are exercised by `node scripts/release/test/selftest.mjs` (on
 throwaway SHA-256 repositories with a mocked registry; CI runs it in `check (Node 24)`).
 
 ## Which merge is a release
@@ -116,8 +117,8 @@ Merges that follow each other:
 
 Nobody re-runs a release run; the next merge is the retry (the owner's decision: a release starts only
 from a merge). `gh-guild` refuses the re-run endpoints (`POST actions/runs/<id>/rerun`,
-`actions/runs/<id>/rerun-failed-jobs`, `actions/jobs/<id>/rerun`; "re-running workflow runs or jobs"); the
-guild also does not re-request check suites or check runs, which `gh-guild` lets through. Someone with the
+`actions/runs/<id>/rerun-failed-jobs`, `actions/jobs/<id>/rerun`; "re-running workflow runs or jobs") and
+re-requesting check suites or check runs. Someone with the
 run's page (the owner) could re-run, and should not. A re-run would make
 nothing public (the owner's approval on npm is the gate), but re-running only a failed `publish` reuses the
 earlier attempt's `tag` outputs and could stage V a second time.
@@ -167,7 +168,7 @@ package (`files` does not list it), so adding an entry does not change the tarba
 | `content_sha256` | sha256 of the uncompressed tar, `gzip -dc <tgz> \| shasum -a 256` | the workflow (`inspected.mjs check`, after pack), the maintainer, and the owner's approval block |
 | `files` | the file count of the tarball (`npm pack` entryCount) | the workflow |
 | `judged_commit` | the commit at which the inspectors judged the package (full id) | the guard: it must be in the history of the merge |
-| `judgment` | the inspectors' record(s) | read by people |
+| `judgment` | what passed inspection and at which commit, in plain words (no names of internal records): `inspected (pass): <what> at <first 7 hex of judged_commit>`, e.g. `inspected (pass): package contents, release workflow and numerical results at 2a3e4c6` | read by people (printed by the guard and `inspected.mjs`) |
 | `tarball` (optional) | `shasum`, `size`, `integrity` of the tarball as the inspectors built it | reported only (see below) |
 | `withdrawn` | instead of the values: why this version will never be public | the guard (checks 6, 8, 9) |
 
@@ -228,7 +229,7 @@ environment `npm`, **stage publish only**. It stays as it is: npm's trusted publ
 has exactly these fields (organization or user, repository, workflow filename, environment, allowed
 actions; docs.npmjs.com, "Trusted publishing", 2026-12-10) and none for the branch or tag, so the run on
 `refs/heads/main` matches it as the run on `refs/tags/v0.1.2` did. (Whether the registry checks anything
-beyond the documented fields cannot be seen from outside; 0.1.3's run is the first on a branch.) Renaming
+beyond the documented fields cannot be seen from outside; 0.2.0's run is the first on a branch.) Renaming
 `release.yml` or the environment `npm` breaks staging until the trusted publisher is recreated.
 
 To look at it (owner, 2FA may be asked):
@@ -240,16 +241,18 @@ npx --yes npm@11.21.3 trust list @r-hashi01/learnts
 Still to do by the owner (case record): `@r-hashi01/learnts` > Settings > Publishing access > "Require
 two-factor authentication and disallow tokens" (staging keeps working; it does not use tokens).
 
-## Releasing a version (0.1.3 and later)
+## Releasing a version (0.2.0 and later)
 
-The maintainer's steps. Commands run in a clone of `r-hashi01/learnts`; `gh-guild` is the guild's only
-way to GitHub ("GitHub settings", "How the guild runs them").
+The maintainer's steps, except step 3 (the owner's intake sets `inspection`). Commands run in a clone of
+`r-hashi01/learnts`; `gh-guild` is the guild's only way to GitHub ("GitHub settings", "How the guild runs
+them").
 
 1. **Release pull request.** On a branch from `main`: `npm version V --no-git-tag-version`, add
    `## [V] - YYYY-MM-DD` to `CHANGELOG.md`, commit; `npm ci && npm run check && node scripts/release/pack.mjs`
    prints file count, shasum, integrity and the content sha256. The inspectors judge the package at that
    commit. Then add V's entry to `release/inspected-values.json` (their content sha256 and file count,
-   `judged_commit` = that commit, `judgment` = their records, `tarball` = their shasum, size, integrity),
+   `judged_commit` = that commit, `judgment` = what passed at that commit, as in "Inspected values",
+   `tarball` = their shasum, size, integrity),
    commit, push the branch, and open the pull request:
 
    ```sh
@@ -261,8 +264,10 @@ way to GitHub ("GitHub settings", "How the guild runs them").
 2. **CI of the pull request.** When it is green ("Reading a run", block 1 with the head), read `check (Node
    24)`: block 2 shows the notice `release plan` (it must say `release=true version=V`); block 3 compares
    its `pack values` with the inspected values of V (`pack values OK`) and checks `head=` is the head.
-3. **Inspection.** The inspectors judge the pull request head (the workflow and script changes included,
-   if any). With their PASS, set the status on exactly that head:
+3. **Inspection (the owner's intake).** The inspectors judge the pull request head (the workflow and
+   script changes included, if any), and so do the external verifiers (outside the build team) whom the
+   owner's intake calls. The maintainer stops here and does not set the status. With the PASS of both on
+   exactly that head, the owner's intake sets the status on it and asks the maintainer to merge:
 
    ```sh
    head=PR_HEAD
@@ -270,11 +275,13 @@ way to GitHub ("GitHub settings", "How the guild runs them").
    gh-guild api -X POST "repos/r-hashi01/learnts/statuses/$head" -f state=success -f context=inspection -f description="$judgment" --jq '"\(.context) \(.state) \(.description)"'
    ```
 
-   `judgment` is a short name of the records (at most 140 characters). If the head changes afterwards
-   (new commits, or brought up to date with `main`), it needs a new judgment and a new status: the
-   ruleset requires `inspection` on the head that is merged, and the branch to be up to date.
-4. **Merge**, naming the inspected head; GitHub refuses (HTTP 409) if the head has moved, and the ruleset
-   refuses any method but "merge" and any head without the required checks:
+   `judgment` says in plain words what passed on that head (at most 140 characters, no names of internal
+   records), e.g. `inspected and externally verified (pass) at <first 7 hex of the head>`. If the head
+   changes afterwards (new commits, or brought up to date with `main`), it needs new judgments of both and
+   a new status: the ruleset requires `inspection` on the head that is merged, and the branch to be up to date.
+4. **Merge** (the maintainer, when the owner's intake asks), naming the head that has `inspection`; GitHub
+   refuses (HTTP 409) if the head has moved, and the ruleset refuses any method but "merge" and any head
+   without the required checks:
 
    ```sh
    n=PR_NUMBER
@@ -431,7 +438,7 @@ starts with `staged`.)
 
 If a run cannot be read (`gh-guild` refused, `api.github.com` not reachable, the answers stay cut off, or a
 notice is missing), the maintainer does not ask the owner to read it: the release stops at that step and
-the problem goes to the guild's 聞き取り役 (intake). The owner's approval block checks the staged tarball
+the problem goes to the owner's intake. The owner's approval block checks the staged tarball
 against the inspected content by itself, so safety does not depend on reading the run.
 
 ## Approving a staged version (npm account owner)
@@ -490,7 +497,7 @@ there skips the content check, so use the block.
 - The registry keeps the attestation through the approval, and accepts the 64-hex commit: seen on 0.1.2
   ("The repository is SHA-256").
 - The provenance names the CI run that staged the version (workflow, ref, commit), not the approval. From
-  0.1.3 the ref is `refs/heads/main` and the commit is the merge commit (the commit of `v<V>`).
+  0.2.0 the ref is `refs/heads/main` and the commit is the merge commit (the commit of `v<V>`).
 
 ## GitHub settings (gh-guild)
 
@@ -498,7 +505,7 @@ Put in place by the guild with `gh-guild` and read back with the checks below; t
 in the table. They change repository settings only; no secrets are read or written. Each block can be run
 again (it creates what is missing and leaves what is right) and has a read-only check. REST endpoints as in
 docs.github.com and the OpenAPI description (github/rest-api-description), checked 2026-12-10. All of them
-are within the delegation to the guild (delegation.md: Actions, environment, Releases, rulesets).
+are within what the owner delegated to the guild (Actions, environment, Releases, rulesets).
 
 | block | setting | read back |
 |---|---|---|
@@ -527,10 +534,11 @@ the guild runs it inside the sandbox with `api.github.com` in the allowed domain
   job (`POST actions/runs/<id>/rerun`, `actions/runs/<id>/rerun-failed-jobs`, `actions/jobs/<id>/rerun`:
   "re-running workflow runs or jobs"; "When a release run fails"); creating a branch or tag (`POST
   git/refs`: "creating a branch or tag through the API"); and moving a branch or tag (`PATCH`/`PUT` on
-  `git/refs/heads|tags/…`). It lets through `POST releases` (a new `tag_name` creates a lightweight tag)
-  and re-requesting check suites or check runs; the guild does not send them. Paths are matched after `//` is folded to `/`. Merging a pull request (`PUT
+  `git/refs/heads|tags/…`); writing GitHub releases (any non-GET on `releases`; a new `tag_name` creates a
+  lightweight tag); and re-requesting check suites or check runs (`POST …/rerequest`). Paths are matched after `//` is folded to `/`. Merging a pull request (`PUT
   pulls/<n>/merge`) and setting a commit status (`POST statuses/<sha>`) are allowed. The re-run and
-  `POST git/refs` refusals are from 2026-12-13 (`gh-guild` sha256 `9ea7c979…`).
+  `POST git/refs` refusals are from 2026-12-13 (`gh-guild` sha256 `9ea7c979…`); the releases and
+  re-request refusals from later that day (`gh-guild` sha256 `54a15999…`).
 - Answers can be cut off (`IncompleteRead`; nothing on stdout, exit 1). A write is not repeated blindly:
   run its read-only check first.
 
@@ -626,8 +634,9 @@ repository ever moves to an organization, this ruleset can be added (the JSON wa
 deletion" (same id; it is renamed). `allowed_merge_methods: ["merge"]` keeps the merge commit whose second
 parent is the inspected head (guard check 4). The required checks are CI's job names, from GitHub Actions
 (`integration_id` 15368, so another app's check of the same name does not count), and `inspection`, the
-commit status the maintainer sets with `gh-guild` (any source; see the note below). `strict` requires the
-head to be up to date with `main`. No bypass: binds the account owner too.
+commit status the owner's intake (outside the build team) sets with `gh-guild` after the inspectors and the
+external verifiers pass the head (any source; see the note below). `strict` requires the head to be up to
+date with `main`. No bypass: binds the account owner too.
 
 ```sh
 (
@@ -673,7 +682,9 @@ Note on `inspection`: a commit status can be set by anything holding a token wit
 including a workflow in a pull request that asks for that permission. The ruleset cannot tie a status to a
 user token (`integration_id` names GitHub Apps). So `inspection` guards against a mistake (merging a head
 nobody judged), not against a pull request written to forge it; that is what the inspection of the head
-(which sees every workflow change) and the inspected content check in the release run are for.
+(which sees every workflow change) and the inspected content check in the release run are for. `gh-guild`
+does not refuse `POST statuses` and always acts as the same account, so that the maintainer does not set
+`inspection` is the guild's rule, not something GitHub or `gh-guild` enforces.
 
 Check 3 and 4 (read-only; one ruleset of each name, and no other ruleset):
 
@@ -723,6 +734,13 @@ declare their permissions; this covers workflows added later)
   `npm stage` 11.15.0+; npm 12 needs Node ^22.22.2 or ^24.15.0.
 - The trusted publisher names `release.yml` and environment `npm`; the ruleset 4 names CI's job names.
   Renaming a job in `ci.yml` needs the same change in ruleset 4, or no pull request can be merged.
+- `npm pack` builds `dist/` itself: the `prepack` script runs `npm run build`, which needs `npm ci` first
+  (without it `npm pack` fails; it does not pack a package without `dist/`). So `npm ci && npm pack` in a
+  clone packs the same content as the release workflow, and in the workflows the build runs a second time
+  after `npm run check` (about a second; tsc writes the same files). Publishing a tarball
+  (`npm stage publish <tgz>`) runs no script of the package. `--ignore-scripts` (or `ignore-scripts=true`
+  in an npmrc) skips the build: the tarball then has whatever `dist/` is there, or none (`pack.mjs` then
+  stops).
 - `npm pack --json` is an array in npm <= 11 and an object in npm 12; `pack.mjs` accepts both.
 - Lint with [actionlint](https://github.com/rhysd/actionlint): `actionlint`. Test the release scripts with
   `node scripts/release/test/selftest.mjs` (Node 20.6+; git 2.29+).
@@ -741,7 +759,7 @@ declare their permissions; this covers workflows added later)
 - 0.1.2 (`v0.1.2`, e74f479): the last release by a tag push: Release run 48507965224 staged it (stage id
   `4e305549-f5bc-42d7-a4c6-7878e24ed16c`), the owner approved it, public at 08:58:41 UTC; read back with
   provenance (above).
-- From 0.1.3: release by merging a release pull request (this document).
+- From 0.2.0: release by merging a release pull request (this document).
 - 2026-12-13, no version change: `plan` refuses a `v<V>` (V after 0.1.2) not made by the `tag` job; the
   `tag` job tells a failed `git ls-remote` (`tag check failed`) from an existing tag; not re-running runs
   is the guild's rule (`gh-guild` does not refuse it yet).
@@ -749,3 +767,8 @@ declare their permissions; this covers workflows added later)
   error names the row of "When a release run fails" it means; the selftest runs the `tag` job's own lines
   from `release.yml` and fails if `plan.mjs` does not recognise the tag, and checks the RELEASING.md
   headings and rows the scripts name; step 5 reads the tag back.
+- With 0.2.0: `prepack` (`npm run build`), so `npm pack` after `npm ci` packs the released content
+  (before, it packed 32 files without `dist/`; `pack.mjs` refused such a tarball).
+- With 0.2.0: `inspection` is set by the owner's intake (outside the build team) after the inspectors and
+  the external verifiers (outside the build team) pass the head, no longer by the maintainer, who merges
+  when asked.

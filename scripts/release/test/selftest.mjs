@@ -307,7 +307,7 @@ function tagLike(dir, version, commit, { name = tagJob?.name ?? "-", email = tag
   check("inspected validate: not JSON -> stop", run(dir, "inspected.mjs", ["validate"]), 1, /inspected values/);
 }
 
-// ---- references to RELEASING.md from the release scripts and workflows (release-inspection 008, O-a). A
+// ---- references to RELEASING.md from the release scripts and workflows (a release inspection finding). A
 // reference is the file name, a comma and a heading in double quotes, optionally followed by a comma, the word
 // row and a text in double quotes. The heading must exist (exactly, or followed by " (" or ":"); the text must
 // start the first cell (without backticks) of a table row in that section. This file is scanned too.

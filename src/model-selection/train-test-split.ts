@@ -1,4 +1,4 @@
-import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue, checkArgCount, optionsObjectHint } from "../core/errors.js";
 import { checkSameLength, toDense, toLabels, uniqueLabels } from "../core/matrix.js";
 import type { Label, MatrixLike, VectorLike } from "../core/types.js";
 import { RandomState } from "./_mt19937.js";
@@ -12,26 +12,31 @@ import { RandomState } from "./_mt19937.js";
  */
 export interface TrainTestSplitOptions {
   /** Fraction in (0, 1) or absolute count of test samples. Default 0.25 when trainSize is also unset; otherwise the complement of trainSize. */
-  readonly testSize?: number;
+  readonly testSize?: number | undefined;
   /** Fraction in (0, 1) or absolute count of train samples. Default: the complement of testSize. */
-  readonly trainSize?: number;
+  readonly trainSize?: number | undefined;
   /**
    * Integer seed in [0, 2^32 - 1]. With a seed the split is reproducible and identical to sklearn's
    * `train_test_split(..., random_state=seed)` (same indices in the same order, with or without
    * `stratify`); see {@link trainTestSplitIndices}. Omit for a non-reproducible split.
    */
-  readonly randomState?: number;
+  readonly randomState?: number | undefined;
   /** Shuffle before splitting. Default true. With false, train is the first rows and test the next ones. */
-  readonly shuffle?: boolean;
+  readonly shuffle?: boolean | undefined;
   /**
    * Class labels (one per sample) to stratify on; requires `shuffle`. Every class needs at least 2
    * members, and both sets need at least as many samples as there are classes (as sklearn).
    */
-  readonly stratify?: ReadonlyArray<Label> | VectorLike;
+  readonly stratify?: ReadonlyArray<Label> | VectorLike | undefined;
 }
 
+const SPLIT_OPTIONS = ["testSize", "trainSize", "randomState", "shuffle", "stratify"] as const;
+
+/** Row indices chosen by {@link trainTestSplitIndices}. Train and test are disjoint. */
 export interface SplitIndices {
+  /** Indices of the train rows, in selection order (with `shuffle`, sklearn's order; not sorted). */
   readonly train: number[];
+  /** Indices of the test rows, in selection order (with `shuffle`, sklearn's order; not sorted). */
   readonly test: number[];
 }
 
@@ -43,7 +48,7 @@ function describe(v: number | undefined): string {
 function resolveSizes(n: number, testSize: number | undefined, trainSize: number | undefined): { nTrain: number; nTest: number } {
   const kind = (v: number | undefined, name: string): "f" | "i" | undefined => {
     if (v === undefined) return undefined;
-    if (typeof v !== "number" || !Number.isFinite(v)) throw new ValidationError(`${name} must be a finite number; got ${String(v)}.`);
+    if (typeof v !== "number" || !Number.isFinite(v)) throw new ValidationError(`${name} must be a finite number; got ${describeValue(v)}.`);
     if (v > 0 && v < 1) return "f";
     if (Number.isInteger(v) && v >= 1 && v < n) return "i";
     throw new ValidationError(
@@ -74,7 +79,7 @@ function resolveSizes(n: number, testSize: number | undefined, trainSize: number
 function makeRng(randomState: number | undefined): RandomState {
   if (randomState === undefined) return new RandomState(Math.floor(Math.random() * 4294967296));
   if (typeof randomState !== "number" || !Number.isInteger(randomState) || randomState < 0 || randomState > 4294967295) {
-    throw new ValidationError(`randomState must be an integer in [0, 2^32 - 1]; got ${String(randomState)}.`);
+    throw new ValidationError(`randomState must be an integer in [0, 2^32 - 1]; got ${describeValue(randomState)}.`);
   }
   return new RandomState(randomState);
 }
@@ -147,12 +152,13 @@ function stratifiedIndices(labels: Label[], nTrain: number, nTest: number, rng: 
  * is seeded from `Math.random()` and is not reproducible.
  */
 export function trainTestSplitIndices(nSamples: number, options: TrainTestSplitOptions = {}): SplitIndices {
-  checkOptionsObject(options, "options");
+  checkArgCount(arguments.length, 2, "trainTestSplitIndices(nSamples, options)", optionsObjectHint("trainTestSplitIndices(nSamples, { testSize: 0.25, randomState: 0 })"));
+  checkOptions(options, "trainTestSplitIndices", SPLIT_OPTIONS);
   if (typeof nSamples !== "number" || !Number.isInteger(nSamples) || nSamples < 0) {
-    throw new ValidationError(`nSamples must be a non-negative integer; got ${String(nSamples)}.`);
+    throw new ValidationError(`nSamples must be a non-negative integer; got ${describeValue(nSamples)}.`);
   }
   const shuffle = withDefault(options.shuffle, true, "shuffle");
-  if (typeof shuffle !== "boolean") throw new ValidationError("shuffle must be a boolean.");
+  if (typeof shuffle !== "boolean") throw new ValidationError(`shuffle must be a boolean; got ${describeValue(shuffle)}.`);
   let strat: Label[] | undefined;
   if (options.stratify !== undefined) {
     strat = toLabels<Label>(options.stratify, "stratify");
@@ -173,10 +179,20 @@ export function trainTestSplitIndices(nSamples: number, options: TrainTestSplitO
   return { test: perm.slice(0, nTest), train: perm.slice(nTest, nTest + nTrain) };
 }
 
+/** Message for a third array passed to trainTestSplit, as to scikit-learn's `train_test_split(*arrays)`. */
+const MORE_ARRAYS_HINT =
+  "trainTestSplit splits one X and one y (scikit-learn's train_test_split takes any number of arrays); to split more arrays the same way, " +
+  "call trainTestSplitIndices(nSamples, options) and index every array with the returned train and test indices.";
+
+/** Result of {@link trainTestSplit}: sklearn's `X_train, X_test, y_train, y_test`, as new arrays. */
 export interface XYSplit<Y> {
+  /** Rows of X at the train indices, (nTrain, nFeatures). */
   readonly XTrain: number[][];
+  /** Rows of X at the test indices, (nTest, nFeatures). */
   readonly XTest: number[][];
+  /** Entries of y at the train indices (length nTrain), in the same order as XTrain. */
   readonly yTrain: Y[];
+  /** Entries of y at the test indices (length nTest), in the same order as XTest. */
   readonly yTest: Y[];
 }
 
@@ -187,9 +203,18 @@ export interface XYSplit<Y> {
  * else in learnts. `y` may hold labels or numeric targets (finite).
  */
 export function trainTestSplit<L extends Label>(X: MatrixLike, y: ReadonlyArray<L>, options?: TrainTestSplitOptions): XYSplit<L>;
+/**
+ * Split features and numeric targets (any numeric array, e.g. `Float64Array`) into random train and test
+ * subsets (sklearn `train_test_split(X, y, ...)`); `yTrain` / `yTest` are `number[]`. Rows are chosen by
+ * {@link trainTestSplitIndices}, so with an integer `randomState` the outputs equal sklearn's.
+ */
 export function trainTestSplit(X: MatrixLike, y: VectorLike, options?: TrainTestSplitOptions): XYSplit<number>;
 export function trainTestSplit(X: MatrixLike, y: ReadonlyArray<Label> | VectorLike, options: TrainTestSplitOptions = {}): XYSplit<Label> {
-  checkOptionsObject(options, "options");
+  checkArgCount(arguments.length, 3, "trainTestSplit(X, y, options)", `${MORE_ARRAYS_HINT} ${optionsObjectHint("trainTestSplit(X, y, { testSize: 0.25, randomState: 0 })")}`);
+  if (Array.isArray(options) || ArrayBuffer.isView(options)) {
+    throw new ValidationError(`options must be an object, got an array. ${MORE_ARRAYS_HINT}`);
+  }
+  checkOptions(options, "trainTestSplit", SPLIT_OPTIONS);
   const M = toDense(X, "X", { allowNaN: true, minRows: 0 });
   const yy = toLabels<Label>(y, "y");
   checkSameLength({ length: M.rows }, yy, "X", "y");

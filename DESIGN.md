@@ -1,7 +1,6 @@
 # learnts design contract (v0.1)
 
-Owner: the 棟梁 (library-design-ts). This file is the contract the party builds against.
-Case record: /Users/ryusei/Documents/others/smeister/cases/001-sklearn-ts.md
+This file is the contract that contributions build against.
 
 ## Public API rules
 
@@ -27,29 +26,32 @@ Case record: /Users/ryusei/Documents/others/smeister/cases/001-sklearn-ts.md
 - Options: resolve defaults with `withDefault(value, default, name)` from `src/core/errors.ts`, never `??`.
   `undefined` means "use the default"; `null` is a `ValidationError` (sklearn porters write `None`,
   which often means something else, e.g. `penalty=None`).
+- Options objects are closed: a key the function does not accept is a `ValidationError` naming the key
+  (and the camelCase name when a snake_case key was given). Optional option types are written
+  `?: T | undefined`, so they type-check under `exactOptionalPropertyTypes`.
+- Every object a user can hold (unfitted and fitted models, and the arrays on them) is frozen at run time,
+  not only `readonly` in the types.
 - `test-d/api.test-d.ts` pins the public types (`npm run test:types`). Changing a public signature means
-  updating it there too, and telling the 棟梁.
+  updating it there too and saying so in `CHANGELOG.md`.
 
-## Scope of v0.1 (decided by the 棟梁)
+## Scope of v0.1
 
 - Targets `y` for regressors are 1-D only (no multi-output). No `sample_weight` in `fit` (metrics accept
   `sampleWeight`). LogisticRegression: penalty `l2` or `none`, binary = one sigmoid vector, >= 3 classes =
   multinomial softmax, as sklearn >= 1.5 with lbfgs.
 - Defaults follow sklearn 1.6 unless a deviation is documented in the JSDoc and README.
 
-## Ownership (who edits what)
+## Layout
 
-| Path | Owner |
+| Path | Contents |
 |---|---|
-| `package.json`, `tsconfig*.json`, `src/core/**`, `src/index.ts`, `src/*/index.ts`, `test-d/**`, `DESIGN.md`, `README.md` | 棟梁 |
-| `src/internal/solvers.ts` (implementations), `src/internal/linalg/**`, `src/internal/optimize/**`, `test/internal/**` | numerics |
-| `src/preprocessing/*`, `src/model-selection/*`, `src/linear-model/*`, `src/metrics/*` (implementations), `test/unit/**` | machine-learning |
-| `reference/**` (pinned Python env, fixture generators, criteria), `test/conformance/**`, `test/stability/**` | inspection |
-
-If you must change a file you do not own (e.g. a public signature is wrong for sklearn semantics),
-make the smallest change, keep `npm run check` green, and report it.
+| `src/core/**`, `src/index.ts`, `src/*/index.ts` | input validation, errors, shared types, entry points |
+| `src/internal/**` | numerical core: QR, SVD, least-squares and logistic solvers (not exported) |
+| `src/preprocessing`, `src/model-selection`, `src/linear-model`, `src/metrics` | the public estimators and functions |
+| `reference/**` | pinned Python environment, fixture generators and the acceptance criteria |
+| `test/conformance/**`, `test/stability/**` | comparisons with the pinned scikit-learn and unstable-input checks |
+| `test/unit/**`, `test/core/**`, `test/internal/**`, `test-d/**` | unit, core, solver and type tests |
 
 ## Commands
 
-`npm run check` = typecheck + type tests + vitest + build. npm needs `--cache "$TMPDIR/npm-cache"` in
-this sandbox (`~/.npm` is read-only); pip likewise needs `--no-cache-dir` or a cache under `$TMPDIR`.
+`npm run check` = typecheck + type tests + vitest + build + distribution checks.

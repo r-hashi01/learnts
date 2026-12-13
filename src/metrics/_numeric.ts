@@ -69,3 +69,40 @@ export function weightedMean(a: ArrayLike<number>, w: ArrayLike<number> | undefi
   if (scale === 0) onZero();
   return pairwiseSum(prod) / scale;
 }
+
+/**
+ * x * 2^e, exact unless the result over- or underflows, without intermediate overflow or underflow.
+ * `e` is clamped to +-2300 (beyond that every finite nonzero x gives 0 or +-Infinity anyway), so an
+ * infinite or huge `e` cannot loop; NaN gives NaN.
+ */
+export function ldexp(x: number, e: number): number {
+  if (e > 2300) e = 2300;
+  else if (e < -2300) e = -2300;
+  while (e > 1000) { x *= 2 ** 1000; e -= 1000; }
+  while (e < -1000) { x *= 2 ** -1000; e += 1000; }
+  return x * 2 ** e;
+}
+
+/** Values whose largest magnitude lies in [2^-RESCALE_LIMIT, 2^RESCALE_LIMIT] are used as they are. */
+const RESCALE_LIMIT = 250;
+
+/**
+ * Power-of-two exponent `e` to divide the arrays by so that their largest finite magnitude falls in
+ * [1, 2), or 0 when it already lies in [2^-250, 2^250] (or every value is 0 / NaN). Within that range
+ * squares, weighted squares and their sums cannot overflow or lose precision to underflow, so callers
+ * keep their ordinary (numpy-ordered) computation there and rescale only outside it. Scaling by a
+ * power of two is exact, so scale-invariant results (ratios) are bit-identical to an unscaled
+ * computation that did not overflow.
+ */
+export function rescaleExponent(...arrays: ReadonlyArray<ArrayLike<number>>): number {
+  let m = 0;
+  for (const a of arrays) for (let i = 0; i < a.length; i++) { const v = Math.abs(a[i]!); if (v > m && v !== Infinity) m = v; }
+  if (m === 0 || (m >= 2 ** -RESCALE_LIMIT && m <= 2 ** RESCALE_LIMIT)) return 0;
+  return Math.floor(Math.log2(m));
+}
+
+/** Multiply every entry of `a` by 2^-e in place. */
+export function scaleByPow2(a: Float64Array, e: number): void {
+  if (e === 0) return;
+  for (let i = 0; i < a.length; i++) a[i] = ldexp(a[i]!, -e);
+}

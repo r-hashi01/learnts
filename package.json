@@ -1,6 +1,6 @@
 {
   "name": "@r-hashi01/learnts",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "A typed, dependency-free TypeScript take on parts of scikit-learn: preprocessing, linear models, metrics.",
   "license": "BSD-3-Clause",
   "author": "r-hashi01",
@@ -33,23 +33,28 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./preprocessing": {
       "types": "./dist/preprocessing/index.d.ts",
-      "import": "./dist/preprocessing/index.js"
+      "import": "./dist/preprocessing/index.js",
+      "default": "./dist/preprocessing/index.js"
     },
     "./model-selection": {
       "types": "./dist/model-selection/index.d.ts",
-      "import": "./dist/model-selection/index.js"
+      "import": "./dist/model-selection/index.js",
+      "default": "./dist/model-selection/index.js"
     },
     "./linear-model": {
       "types": "./dist/linear-model/index.d.ts",
-      "import": "./dist/linear-model/index.js"
+      "import": "./dist/linear-model/index.js",
+      "default": "./dist/linear-model/index.js"
     },
     "./metrics": {
       "types": "./dist/metrics/index.d.ts",
-      "import": "./dist/metrics/index.js"
+      "import": "./dist/metrics/index.js",
+      "default": "./dist/metrics/index.js"
     },
     "./package.json": "./package.json"
   },
@@ -67,6 +72,7 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm run test:types && npm test && npm run build && npm run check:dist",
     "check:dist": "node scripts/check-dist.mjs",
+    "prepack": "npm run build",
     "prepublishOnly": "npm run check"
   },
   "devDependencies": {

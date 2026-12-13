@@ -1,13 +1,14 @@
-import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue, checkArgCount, onlyXHint, paramsObjectHint } from "../core/errors.js";
 import { toDense } from "../core/matrix.js";
 import type { MatrixLike } from "../core/types.js";
 import { TEN_EPS, checkFeatures, rowsOf } from "./_common.js";
 
+/** Hyperparameters of {@link MinMaxScaler} (sklearn `MinMaxScaler(...)`). Omitted fields take their defaults; unknown keys are rejected. */
 export interface MinMaxScalerParams {
   /** Target range `[min, max]`, finite with min < max. Default [0, 1]. */
-  readonly featureRange?: readonly [number, number];
+  readonly featureRange?: readonly [number, number] | undefined;
   /** Clip transformed values to featureRange. Default false. */
-  readonly clip?: boolean;
+  readonly clip?: boolean | undefined;
 }
 
 /**
@@ -22,10 +23,13 @@ export interface MinMaxScalerParams {
  * the correct value in the feature range (sklearn returns a zero column there).
  */
 export class MinMaxScaler {
+  /** Target range `[min, max]` (sklearn `feature_range`), a frozen copy. Default [0, 1]. */
   readonly featureRange: readonly [number, number];
+  /** Clip transformed values to featureRange (sklearn `clip`). Default false. */
   readonly clip: boolean;
   constructor(params: MinMaxScalerParams = {}) {
-    checkOptionsObject(params, "params");
+    checkArgCount(arguments.length, 1, "new MinMaxScaler(params)", paramsObjectHint("new MinMaxScaler({ featureRange: [-1, 1] })"));
+    checkOptions(params, "MinMaxScaler", ["featureRange", "clip"], { copy: "learnts never modifies its inputs; every call already works on a copy." }, "params");
     const fr = withDefault<readonly [number, number]>(params.featureRange, [0, 1], "featureRange");
     if (!Array.isArray(fr) || fr.length !== 2 || typeof fr[0] !== "number" || typeof fr[1] !== "number" || !Number.isFinite(fr[0]) || !Number.isFinite(fr[1])) {
       throw new ValidationError("featureRange must be a pair of finite numbers [min, max].");
@@ -38,9 +42,15 @@ export class MinMaxScaler {
     }
     this.featureRange = Object.freeze([fr[0], fr[1]] as const);
     this.clip = withDefault(params.clip, false, "clip");
-    if (typeof this.clip !== "boolean") throw new ValidationError("clip must be a boolean.");
+    if (typeof this.clip !== "boolean") throw new ValidationError(`clip must be a boolean; got ${describeValue(this.clip)}.`);
+    Object.freeze(this);
   }
+  /**
+   * Compute the per-feature minimum and maximum of `X` (nSamples >= 1, nFeatures >= 1), ignoring NaN
+   * (sklearn `fit`). Returns a new {@link FittedMinMaxScaler}; this object is not changed.
+   */
   fit(X: MatrixLike): FittedMinMaxScaler {
+    checkArgCount(arguments.length, 1, "MinMaxScaler.fit(X)", "fit takes only X: a scaler does not use y (scikit-learn accepts it and ignores it), and sampleWeight is not supported in learnts 0.2.");
     const { rows: n, cols: p, data } = toDense(X, "X", { allowNaN: true });
     const dataMin = new Array<number>(p).fill(Number.NaN);
     const dataMax = new Array<number>(p).fill(Number.NaN);
@@ -73,7 +83,9 @@ export class MinMaxScaler {
     }
     return new FittedMinMaxScaler(this.featureRange, this.clip, dataMin, dataMax, dataRange, scale, min, n, p);
   }
+  /** `fit(X)` then `transform(X)` (sklearn `fit_transform`). Returns the fitted model and the transformed rows (nSamples, nFeatures). */
   fitTransform(X: MatrixLike): { readonly model: FittedMinMaxScaler; readonly transformed: number[][] } {
+    checkArgCount(arguments.length, 1, "MinMaxScaler.fitTransform(X)", "fitTransform takes only X: a scaler does not use y (scikit-learn accepts it and ignores it), and sampleWeight is not supported in learnts 0.2.");
     const model = this.fit(X);
     return { model, transformed: model.transform(X) };
   }
@@ -83,7 +95,9 @@ export class MinMaxScaler {
 export class FittedMinMaxScaler {
   /** @internal */
   constructor(
+    /** The `featureRange` this model was fitted with. */
     readonly featureRange: readonly [number, number],
+    /** The `clip` this model was fitted with. */
     readonly clip: boolean,
     /** Per-feature minimum of the non-NaN values (sklearn `data_min_`). */
     readonly dataMin: readonly number[],
@@ -97,12 +111,16 @@ export class FittedMinMaxScaler {
     readonly min: readonly number[],
     /** Number of rows seen, NaN or not (sklearn `n_samples_seen_`). */
     readonly nSamplesSeen: number,
+    /** Number of features (columns) seen by `fit` (sklearn `n_features_in_`). */
     readonly nFeaturesIn: number,
   ) {
+    // Fresh per-feature arrays owned by this model: frozen so "immutable" holds at run time too.
+    for (const a of [featureRange, dataMin, dataMax, dataRange, scale, min]) Object.freeze(a);
     Object.freeze(this);
   }
   /** x * scale + min per feature, then clipped to featureRange when `clip` is set. NaN stays NaN. */
   transform(X: MatrixLike): number[][] {
+    checkArgCount(arguments.length, 1, "FittedMinMaxScaler.transform(X)", onlyXHint("transform") + " learnts never modifies its inputs, so there is no copy argument.");
     const { rows, cols, data } = checkFeatures(X, this.nFeaturesIn, "MinMaxScaler");
     const [lo, hi] = this.featureRange;
     for (let k = 0; k < data.length; k++) {
@@ -120,6 +138,7 @@ export class FittedMinMaxScaler {
   }
   /** (x - min) / scale per feature. NaN stays NaN. No clipping. */
   inverseTransform(X: MatrixLike): number[][] {
+    checkArgCount(arguments.length, 1, "FittedMinMaxScaler.inverseTransform(X)", onlyXHint("inverseTransform") + " learnts never modifies its inputs, so there is no copy argument.");
     const { rows, cols, data } = checkFeatures(X, this.nFeaturesIn, "MinMaxScaler");
     const [lo, hi] = this.featureRange;
     for (let k = 0; k < data.length; k++) {

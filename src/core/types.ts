@@ -13,8 +13,11 @@ export type VectorLike = ArrayLike<number>;
 
 /** A row-major dense matrix. `data.length === rows * cols`. Element (i, j) is `data[i * cols + j]`. */
 export interface DenseMatrix {
+  /** Number of rows (samples), an integer >= 0. */
   readonly rows: number;
+  /** Number of columns (features), an integer >= 0. */
   readonly cols: number;
+  /** The values in row-major order; length `rows * cols`. */
   readonly data: Float64Array;
 }
 
@@ -27,6 +30,7 @@ export type Label = string | number;
 /** Something detected during `fit` that did not stop it but that the caller should know about. */
 export interface FitWarning {
   /** Stable, machine-readable code. */
-  readonly code: "convergence" | "rank-deficient" | "ill-conditioned" | "constant-feature" | (string & {});
+  readonly code: "convergence" | "rank-deficient" | "ill-conditioned" | "constant-feature" | "separation" | (string & {});
+  /** Human-readable explanation, usually with a remedy. Wording may change between versions; match on `code`. */
   readonly message: string;
 }
