@@ -10,6 +10,10 @@
 //   - tag v<V> does not exist        -> a release of V from this commit. Whether it may be released is
 //                                       decided by guard.mjs (inspected values, CHANGELOG, registry, ...).
 //   - V is not semver, or package.json cannot be read -> fails.
+//   - V is after 0.1.2 (the last tag made by hand) and tag v<V> was not made by the release workflow
+//     (tagger github-actions[bot] and the line "merge commit <the tag's commit>" in its message) -> fails.
+//     A tag pushed by mistake before the release run would otherwise make every later run say "nothing to
+//     release" while nothing was staged. The tagger can be forged: this catches mistakes, not attacks.
 // Tags are read from the clone (checkout with fetch-depth: 0 fetches them). The workflow creates the tag
 // itself, after verify and smoke and before staging, and the push of the tag fails if it already exists:
 // that is the lock against staging a version twice.
@@ -18,7 +22,26 @@
 // "release plan" (readable through check-runs/<job id>/annotations). Node >= 18, no dependencies.
 // Exit code 0 = plan decided (release or not), 1 = stop.
 import { appendFileSync, readFileSync } from "node:fs";
-import { SEMVER, tryGit, versionTags } from "./lib.mjs";
+import { SEMVER, cmpSemver, tryGit, versionTags } from "./lib.mjs";
+
+// Tags v0.1.0 .. v0.1.2 were made by hand; from 0.1.3 on, only the tag job of release.yml makes v<V>.
+const LAST_HAND_TAGGED = "0.1.2";
+// What the tag job of release.yml writes (git -c user.name=... -c user.email=... tag -a).
+const WORKFLOW_TAGGER = "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>";
+
+// Problems with a release tag that the workflow should have made, or [] if it looks like the workflow's.
+function notMadeByWorkflow(tag, commit) {
+  const raw = tryGit("cat-file", "tag", `refs/tags/${tag}`);
+  if (raw === null) return [`cannot read the tag object of ${tag}`];
+  const blank = raw.indexOf("\n\n");
+  const header = blank < 0 ? raw : raw.slice(0, blank);
+  const message = blank < 0 ? "" : raw.slice(blank + 2);
+  const tagger = (/^tagger (.*) \d+ [+-]\d{4}$/m.exec(header) ?? [])[1] ?? "(none)";
+  const found = [];
+  if (tagger !== WORKFLOW_TAGGER) found.push(`tagger is ${tagger}, not ${WORKFLOW_TAGGER}`);
+  if (!message.split("\n").includes(`merge commit ${commit}`)) found.push(`the message has no line "merge commit ${commit}"`);
+  return found;
+}
 
 const preview = process.argv.includes("--preview");
 const problems = [];
@@ -31,6 +54,7 @@ const head = tryGit("rev-parse", "HEAD");
 if (!head) problems.push("not in a git clone with a commit");
 
 let release = null;
+let foreign = [];
 let reason = "";
 if (!problems.length) {
   const existing = versionTags().find((t) => t.tag === tag);
@@ -41,6 +65,10 @@ if (!problems.length) {
     problems.push(`${tag} exists but is a lightweight tag (${existing.type}); release tags are annotated`);
   } else if (tryGit("merge-base", "--is-ancestor", existing.commit, "HEAD") === null) {
     problems.push(`${tag} exists and points to ${existing.commit}, which is not in the history of HEAD ${head}`);
+  } else if (cmpSemver(version, LAST_HAND_TAGGED) > 0 && (foreign = notMadeByWorkflow(tag, existing.commit)).length) {
+    problems.push(`${tag} exists but was not made by the release workflow (${foreign.join("; ")}): ` +
+      `made by hand or by mistake, so no release run staged ${version} (a run stages only after creating the tag itself). ` +
+      `RELEASING.md, "A tag v<V> made outside the workflow"`);
   } else {
     release = false;
     reason = `${tag} exists (commit ${existing.commit}): ${preview ? "merging this pull request releases nothing" : "nothing to release"}`;

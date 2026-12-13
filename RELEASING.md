@@ -26,8 +26,10 @@ only when the npm account owner approves it with 2FA. Pushing a tag does nothing
 
 The lever is on npm: the trusted publisher allows only `npm stage publish`, so nothing the guild or the
 workflow does can make a version public without the owner's approval. The guild does not start, re-run
-or approve workflow runs (`gh-guild` refuses `workflows/<id>/dispatches`, `runs/<id>/approve` and
-`pending_deployments`), and does not push or move tags.
+or approve workflow runs, and does not push or move tags. `gh-guild` refuses starting and approving runs
+(`workflows/<id>/dispatches`, `runs/<id>/approve`, `pending_deployments`) and moving tags. It does not
+refuse re-running a run (`POST actions/runs/<id>/rerun`, `actions/runs/<id>/rerun-failed-jobs`,
+`actions/jobs/<id>/rerun`): until it does, the guild does not re-run by rule, not because it cannot.
 
 ## What the release workflow does
 
@@ -79,7 +81,10 @@ throwaway SHA-256 repositories with a mocked registry; CI runs it in `check (Nod
 Let V be the `version` in `package.json` of the commit pushed to `main`.
 
 - **`v<V>` exists**: not a release. The run succeeds, builds nothing, creates nothing, sends nothing. This
-  is every ordinary merge, and the merge that introduced this workflow (0.1.2, `v0.1.2` exists).
+  is every ordinary merge, and the merge that introduced this workflow (0.1.2, `v0.1.2` exists). For V
+  after 0.1.2 the tag must look like the one the workflow's `tag` job made (tagger `github-actions[bot]`,
+  `merge commit <commit>` in its message); a `v<V>` made by hand or by mistake fails `plan` ("When a
+  release run fails").
 - **`v<V>` does not exist**: a release of V from this merge commit. Every check above must pass or the run
   fails loudly; it never skips silently.
 
@@ -104,14 +109,20 @@ Merges that follow each other:
 
 ### When a release run fails
 
-Nobody re-runs a release run: the guild cannot, and the next merge is the retry.
+Nobody re-runs a release run; the next merge is the retry (the owner's decision: a release starts only
+from a merge). The guild does not re-run by rule: `gh-guild` does not refuse the re-run endpoints
+(`POST actions/runs/<id>/rerun`, `actions/runs/<id>/rerun-failed-jobs`, `actions/jobs/<id>/rerun`) until it
+is changed to. A re-run would make nothing public (the owner's approval on npm is the gate), but re-running
+only a failed `publish` reuses the earlier attempt's `tag` outputs and could stage V a second time.
 
 | where | state | what to do |
 |---|---|---|
-| `plan` | nothing built or tagged (bad version, a lightweight or foreign `v<V>` tag) | fix with a pull request |
+| `plan` | nothing built or tagged (bad version, a lightweight `v<V>` tag, or `v<V>` outside `main`'s history) | fix with a pull request |
+| `plan`: `v<V> exists but was not made by the release workflow` (V after 0.1.2) | someone created `v<V>` by hand or by mistake (creating `v*` tags cannot be limited to GitHub Actions here, "GitHub settings", 3b); no release run staged V (a run stages only after creating the tag itself). Every Release run and every pull request's CI fails at `plan` until `package.json` moves past V | read the tag (tagger, message, commit). V is used (the tag cannot be moved or deleted): a pull request to the next patch version with V recorded as `withdrawn` unless V is on npm. The check compares the tagger (`github-actions[bot]`) and the line `merge commit <commit>` of the message with what the `tag` job writes; both can be forged, so it catches mistakes, not attacks |
 | `verify` (guard, check, pack, inspected values), `smoke` | nothing tagged or staged; V is still untagged | fix with a pull request that keeps V in `package.json`. Merging it is the retry (its CI already shows `release plan` for V). If the fix changes the package, V's inspected values are judged again and changed in the same pull request (V was never tagged or staged, so it can be). If V should not be released at all, the pull request moves to the next version and records V as `withdrawn` (check 8) |
-| `plan` says `release=false` for a release merge (its pull request's CI said `release=true`) | `v<V>` was created by someone between the pull request's CI and the merge; nothing built or staged | creating `v*` tags cannot be limited to GitHub Actions in this repository ("GitHub settings", 3b), so anyone with write access could have done it. Read the tag (tagger, message, commit); the version is used: next patch version, V `withdrawn` unless it is on npm |
+| `plan` says `release=false` for a release merge (its pull request's CI said `release=true`) | a `v<V>` that looks like the `tag` job's (tagger and message, which can be forged) was created between the pull request's CI and the merge; nothing built or staged | creating `v*` tags cannot be limited to GitHub Actions in this repository ("GitHub settings", 3b), so anyone with write access could have done it. Read the tag (tagger, message, commit); the version is used: next patch version, V `withdrawn` unless it is on npm |
 | `tag`: `tag exists` | `v<V>` exists on GitHub but this run did not create it; nothing staged by this run | the same as the row above |
+| `tag`: `tag check failed` | the job could not list GitHub's tags (`git ls-remote` failed); nothing tagged or staged | if `v<V>` is not on GitHub, V is still unused: the next merge retries V (as after a failed `verify`). If it is, as for `tag exists` |
 | `tag`: push refused or failed | nothing tagged or staged | read the job's annotations; if GitHub refused the push, a ruleset now covers tag creation (ruleset 3 must stay `update` and `deletion` only); fix it, then any merge retries V |
 | `publish` (sha512, npm install, `npm stage publish`: `ENEEDAUTH`, `E401`, `E403`, `E404`, provenance) | `v<V>` exists; normally nothing staged | the version is used. Ask the owner for the list block ("Approving a staged version"); if V is staged anyway, decide: approve with the approval block, or reject. Then the next patch version with V recorded as `withdrawn` (unless it was approved). npm's reason for a failed token exchange is in the job log at `verbose`, which only someone reading the run's page sees (`gh-guild` cannot read logs) |
 | approval prints `STOP` | V staged, not public | the owner rejects it (reject block); next patch version with V `withdrawn` after the cause is found |
@@ -326,7 +337,7 @@ is in an annotation, and the owner is never asked to read a run:
 | Release | `verify` | notice `pack values` | as above; `commit=` and `head=` are the merge commit |
 | Release | `tag` | notice `tag created` | `tag=v… object=… commit=…` |
 | Release | `publish` | notice `staged, not public`; warning `stage id not found` if npm printed none | `version=… stage_id=… shasum=… content=… commit=… tag=… dist-tag=…` (`stage_id=none` if npm printed none) |
-| any | a failed step | error `release plan`, `release guard`, `inspected values`, `pack`, `tag exists`, or GitHub's `Process completed with exit code …` | the reason, where a script printed one |
+| any | a failed step | error `release plan`, `release guard`, `inspected values`, `pack`, `tag exists`, `tag check failed`, or GitHub's `Process completed with exit code …` | the reason, where a script printed one |
 
 `gh-guild`'s answers are sometimes cut off (`http.client.IncompleteRead`; nothing on stdout, exit status
 1). This is not a size threshold: on 2026-12-10 `actions/runs` was cut off even with `per_page=1`, and the
@@ -477,7 +488,7 @@ are within the delegation to the guild (delegation.md: Actions, environment, Rel
 | 2 | environment `npm`: deployments only from the branch `main` | `npm custom_branch_policies=true protected_branches=false rules=["branch_policy"]`; one policy, `70328317 branch main` (the former `70314638 tag v*` is gone) (2026-12-13) |
 | 3 | tag ruleset: `v*` tags cannot be updated or deleted (no bypass) | ruleset `29173216` "release tags v*", active, `refs/tags/v*`, rules `update`, `deletion`, bypass none (2026-12-13) |
 | 3b | tag ruleset: `v*` tags can be created only by GitHub Actions | **not possible here**: GitHub refuses the GitHub Actions app as a bypass actor in a repository owned by a user account (HTTP 422, 2026-12-13; below). Not set |
-| 4 | branch ruleset on `main`: pull request (no approval needed, merge commit only), required checks (CI's seven jobs from GitHub Actions, and `inspection`; up to date), no force push, no deletion; no bypass | ruleset `29173217` "main: pull request, checks, inspection", active, `refs/heads/main`, rules `non_fast_forward`, `deletion`, `pull_request` (approvals 0, methods `["merge"]`), `required_status_checks` (strict; the seven CI jobs `@15368`, `inspection@null`), bypass none; `rules/branches/main` lists the same four types (2026-12-13) |
+| 4 | branch ruleset on `main`: pull request (no approval needed, merge commit only), required checks (CI's seven jobs from GitHub Actions, and `inspection`; up to date), no force push, no deletion; no bypass | ruleset `29173217` "main: pull request, checks, inspection", active, `refs/heads/main`, rules `non_fast_forward`, `deletion`, `pull_request` (approvals 0, methods `["merge"]`, `require_extra_approval_for_unattributed_changes: true`: GitHub's default, not sent by block 4, for pull requests by Copilot; with 0 approvals it has no effect), `required_status_checks` (strict; the seven CI jobs `@15368`, `inspection@null`), bypass none; `rules/branches/main` lists the same four types (2026-12-13) |
 | 5 | Actions: `GITHUB_TOKEN` read-only by default; Actions cannot approve pull requests | `read can_approve_pull_request_reviews=false` (2026-12-13) |
 | 6 | Actions: actions pinned to a full SHA | `enabled=true allowed_actions=all sha_pinning_required=true` (2026-12-13) |
 
@@ -497,6 +508,9 @@ the guild runs it inside the sandbox with `api.github.com` in the allowed domain
   approving workflow runs (`dispatches`, `runs/<id>/approve`, `pending_deployments`); and moving a branch or
   tag (`PATCH`/`PUT` on `git/refs/heads|tags/…`). Merging a pull request (`PUT pulls/<n>/merge`) and
   setting a commit status (`POST statuses/<sha>`) are allowed.
+- It does not (yet) refuse re-running a run or job (`POST actions/runs/<id>/rerun`,
+  `actions/runs/<id>/rerun-failed-jobs`, `actions/jobs/<id>/rerun`). The guild does not send them ("When a
+  release run fails").
 - Answers can be cut off (`IncompleteRead`; nothing on stdout, exit 1). A write is not repeated blindly:
   run its read-only check first.
 
@@ -572,13 +586,17 @@ JSON
 `creation` and the GitHub Actions app (id 15368, whose installation token is the workflow's `GITHUB_TOKEN`)
 as its only bypass. GitHub refuses it for this repository: `POST rulesets` answers 422, "Actor GitHub Actions
 integration must be part of the ruleset source or owner organization" (2026-12-13). The repository belongs to
-a user account, not an organization. Other bypass actors do not fit: a deploy key would
-need a secret in the workflow, and a repository role does not cover `GITHUB_TOKEN`. So tag creation
-is not restricted: anyone with write access (today only `r-hashi01`, which the guild also acts as, and the
-guild does not create tags) can create `v<V>`. What that can do: a release merge whose `v<V>` already
-exists stages nothing and its run is green (`plan` says `release=false`). It cannot make anything public
-(the content check, the trusted publisher and the owner's approval are unchanged), and step 5 of "Releasing
-a version" notices it (no `tag created`, no `publish`); "When a release run fails" says what to do. If the
+a user account, not an organization. Other bypass actors do not fit: docs.github.com lists deploy keys as
+bypass actors only on GitHub Enterprise Server, not on github.com, and a repository role does not cover
+`GITHUB_TOKEN`. So tag creation is not restricted: anyone with write access (today only `r-hashi01`, which
+the guild also acts as, and the guild does not create tags) can create `v<V>`. What that can do: a release
+merge whose `v<V>` already exists stages nothing. For versions after 0.1.2, `plan` fails loudly on such a
+tag unless it looks like the `tag` job's (tagger `github-actions[bot]`, a line `merge commit <commit>` in
+the message): the pull request's CI is red before the merge, and so is the Release run. Tagger and message
+can be forged, so this catches a tag made by mistake, not one made to look like the workflow's; that one
+gives a green run with `release=false`, which step 5 of "Releasing a version" notices (no `tag created`, no
+`publish`). Neither can make anything public (the content check, the trusted publisher and the owner's
+approval are unchanged); "When a release run fails" says what to do. If the
 repository ever moves to an organization, this ruleset can be added (the JSON was: target `tag`, include
 `refs/tags/v*`, rules `[{"type": "creation"}]`, bypass `[{"actor_id": 15368, "actor_type": "Integration",
 "bypass_mode": "always"}]`). A tag created with `GITHUB_TOKEN` starts no workflow run (docs.github.com,
@@ -644,7 +662,7 @@ Check 3 and 4 (read-only; one ruleset of each name, and no other ruleset):
   set -eu
   gh-guild api 'repos/r-hashi01/learnts/rulesets?includes_parents=false&per_page=100' --jq '.[] | "\(.id) \(.target) \(.enforcement) \(.name)"'
   for id in $(gh-guild api 'repos/r-hashi01/learnts/rulesets?includes_parents=false&per_page=100' --jq '.[].id'); do
-    gh-guild api "repos/r-hashi01/learnts/rulesets/$id" --jq '"\(.name): include=\(.conditions.ref_name.include) rules=\([.rules[].type]) bypass=\([.bypass_actors[] | "\(.actor_type):\(.actor_id):\(.bypass_mode)"])", (.rules[] | select(.type == "pull_request") | "  pull_request: approvals=\(.parameters.required_approving_review_count) methods=\(.parameters.allowed_merge_methods)"), (.rules[] | select(.type == "required_status_checks") | "  checks: strict=\(.parameters.strict_required_status_checks_policy) \([.parameters.required_status_checks[] | "\(.context)@\(.integration_id)"])")'
+    gh-guild api "repos/r-hashi01/learnts/rulesets/$id" --jq '"\(.name): include=\(.conditions.ref_name.include) rules=\([.rules[].type]) bypass=\([.bypass_actors[] | "\(.actor_type):\(.actor_id):\(.bypass_mode)"])", (.rules[] | select(.type == "pull_request") | "  pull_request: approvals=\(.parameters.required_approving_review_count) methods=\(.parameters.allowed_merge_methods) unattributed=\(.parameters.require_extra_approval_for_unattributed_changes)"), (.rules[] | select(.type == "required_status_checks") | "  checks: strict=\(.parameters.strict_required_status_checks_policy) \([.parameters.required_status_checks[] | "\(.context)@\(.integration_id)"])")'
   done
   gh-guild api repos/r-hashi01/learnts/rules/branches/main --jq '[.[].type] | tojson'
 )
@@ -704,3 +722,6 @@ declare their permissions; this covers workflows added later)
   `4e305549-f5bc-42d7-a4c6-7878e24ed16c`), the owner approved it, public at 08:58:41 UTC; read back with
   provenance (above).
 - From 0.1.3: release by merging a release pull request (this document).
+- 2026-12-13, no version change: `plan` refuses a `v<V>` (V after 0.1.2) not made by the `tag` job; the
+  `tag` job tells a failed `git ls-remote` (`tag check failed`) from an existing tag; not re-running runs
+  is the guild's rule (`gh-guild` does not refuse it yet).
