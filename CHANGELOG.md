@@ -9,9 +9,19 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `LinearRegression` and `Ridge`: on nearly collinear designs with very different column scales, the
-  coefficients could be wrong (0.4% on a 12-point example) without an `"ill-conditioned"` warning. TODO(numerics)
-- `LogisticRegression` (multiclass): TODO(numerics) a fit could run to `maxIter` (tens of seconds on
-  50,000 x 20 with 3 classes) and still report `converged: true` without a warning.
+  coefficients could be wrong (0.4% on a 12-point example) without an `"ill-conditioned"` warning. The
+  warning now uses the normwise error bound of the returned coefficients only, so a fit without it has
+  coefficients within the documented accuracy. The bound is conservative: such designs (especially
+  `Ridge` with columns of very different scales) now get the warning more often, also when the
+  coefficients happen to be accurate.
+- `LogisticRegression`: on large data (e.g. 50,000 x 20 with 3 classes) the solver could creep to
+  `maxIter` (tens of seconds) because rounding noise in the loss made the line search reject full Newton
+  steps, and then report `converged: true` without a warning. The line search now recognises the
+  rounding floor; the same fits take about 0.25 s. Reaching `maxIter` now always gives
+  `converged: false` and a `"convergence"` warning, and `tol` no longer turns such a run into a
+  converged one. Unpenalized fits whose Hessian is numerically singular take the Newton step from an SVD
+  instead of creeping. Large multiclass fits are faster (100,000 x 50 with 5 classes: about 2 s, was
+  4 to 7 s). Results on problems that converged before agree with 0.1.2 to within 3e-7 in probability.
 - `r2Score` and `score()` returned 1 or NaN when the values were beyond about 1e+-75 (sum-of-squares
   under/overflow); they now return the same value at any scale. `meanSquaredError` no longer returns
   Infinity when only the sum overflows, and weighted classification metrics no longer return NaN for

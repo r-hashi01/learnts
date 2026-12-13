@@ -1,12 +1,12 @@
 /**
- * Contract between the estimator classes (owned by the machine-learning meister) and the numerical
- * core (owned by the numerics meister). Inputs are already validated by `core/matrix.ts`:
+ * Contract between the estimator classes (`src/linear-model/`) and the numerical core
+ * (`src/internal/`). Inputs are already validated by `core/matrix.ts`:
  * finite, rectangular, rows >= 1, cols >= 1, lengths consistent. Implementations must not mutate inputs.
  *
  * Numerical helpers (QR, Cholesky, SVD, L-BFGS / Newton, ...) live under `src/internal/linalg/` and
  * `src/internal/optimize/` and are not part of the public API.
  *
- * Methods (numerics meister):
+ * Methods:
  * - Least squares and ridge: center (with intercept), scale by powers of two, thin SVD by pivoted Householder QR +
  *   one-sided Jacobi, then the spectral solution (truncated pseudo-inverse / ridge filter s / (s^2 + alpha)).
  * - Logistic: damped Newton in standardized coordinates (dense Cholesky, or preconditioned CG for large problems),
@@ -75,10 +75,10 @@ export function fitLeastSquares(X: DenseMatrix, y: Float64Array, opts: { readonl
   }
   if (rank > 0) {
     const sr = s[rank - 1]!;
-    let bound = perturbationBound(sys, coefScaled, s0, 1 / sr, 1 / (sr * sr));
-    // The solver (pivoted QR + one-sided Jacobi) is insensitive to column scaling, so for a full-rank design the
-    // bound of the column-equilibrated problem applies too; use the smaller one.
-    if (rank === p && bound > ILL_CONDITIONED_BOUND) bound = Math.min(bound, equilibratedBound(sys, coefScaled, 0));
+    // Only the normwise bound of the problem actually solved is used. A smaller bound of the column-equilibrated
+    // problem (0.1.2) measured the error of D^-1 x, which hides the error of coefficients on small-norm columns
+    // (code.md F1: 0.4% error without a warning); nothing in the SVD-based solve guarantees column-wise accuracy.
+    const bound = perturbationBound(sys, coefScaled, s0, 1 / sr, 1 / (sr * sr));
     if (bound > ILL_CONDITIONED_BOUND) {
       warnings.push({
         code: "ill-conditioned",
@@ -125,8 +125,8 @@ export function fitRidge(X: DenseMatrix, y: Float64Array, opts: { readonly alpha
   let phi = 0;
   for (let i = 0; i < s.length; i++) phi = Math.max(phi, s[i]! * h[i]!);
   const sMin = s.length === p ? s[p - 1]! : 0;
-  let bound = perturbationBound(sys, coefScaled, s0, phi, 1 / (sMin * sMin + alphaScaled));
-  if (bound > ILL_CONDITIONED_BOUND && p <= Math.max(sys.n, 600)) bound = Math.min(bound, equilibratedBound(sys, coefScaled, alphaScaled));
+  // Normwise bound only (see fitLeastSquares: the column-equilibrated bound let F1-type inputs through silently).
+  const bound = perturbationBound(sys, coefScaled, s0, phi, 1 / (sMin * sMin + alphaScaled));
   if (bound > ILL_CONDITIONED_BOUND) {
     warnings.push({
       code: "ill-conditioned",
@@ -189,10 +189,14 @@ function spectralSolve(sys: ScaledSystem, h: Float64Array): Float64Array {
 }
 
 /**
- * First-order relative error bound of x = (A^T A + alpha I)^{-1} A^T c under relative perturbations eps of A and c:
+ * First-order relative error bound of x = (A^T A + alpha I)^{-1} A^T c under normwise relative perturbations eps of A
+ * and c (the backward error of the SVD-based solve):
  *   eps * ( phi ||A|| + phi ||c|| / ||x|| + ||A|| ||r|| / ((s_min^2 + alpha) ||x||) ),
  * with phi = ||(A^T A + alpha I)^{-1} A^T||, r = c - A x. For least squares (alpha = 0) this is the classical
- * eps * (2 kappa / cos(theta) + kappa^2 tan(theta)) bound up to constants.
+ * eps * (2 kappa / cos(theta) + kappa^2 tan(theta)) bound up to constants. It bounds the normwise relative error of the
+ * coefficients actually returned. 0.1.2 also took the smaller bound of the column-equilibrated problem, which measures
+ * D^-1 x instead and hid errors on small-norm columns (code.md F1); a column-wise sharpening (sum_j ||a_j|| |x_j| for
+ * ||A|| ||x||) was tried in 0.1.3 but the one-sided Jacobi rotations mix columns, so only the normwise model is safe.
  */
 function perturbationBound(sys: ScaledSystem, x: Float64Array, normA: number, phi: number, invMin2: number): number {
   const xn = norm2(x);
@@ -210,38 +214,6 @@ function residual(A: Float64Array, n: number, p: number, x: Float64Array, c: Flo
     for (let i = 0; i < n; i++) r[i]! -= A[i + j * n]! * xj;
   }
   return r;
-}
-
-/**
- * The same bound for the column-equilibrated problem: with G = [A D; sqrt(alpha) D], D = diag(1 / ||g_j||) and
- * x' = D^{-1} x, perturbations of each column relative to its own norm give
- *   eps * ( t_0 / t_min + ||c|| / (t_min ||x'||) + t_0 ||r|| / (t_min^2 ||x'||) ),  t = singular values of G.
- * Pivoted QR + one-sided Jacobi is insensitive to column scaling, so this bound applies as well as the plain one.
- */
-function equilibratedBound(sys: ScaledSystem, x: Float64Array, alpha: number): number {
-  const { n, p, A } = sys;
-  const m = alpha > 0 ? n + p : n;
-  const G = new Float64Array(m * p);
-  const xs = new Float64Array(p);
-  const sqrtAlpha = Math.sqrt(alpha);
-  for (let j = 0; j < p; j++) {
-    const col = A.subarray(j * n, j * n + n);
-    const nj = Math.hypot(norm2(col), sqrtAlpha);
-    if (nj === 0) return Infinity;
-    const sc = pow2ScaleFor(nj);
-    for (let i = 0; i < n; i++) G[i + j * m] = col[i]! * sc;
-    if (alpha > 0) G[n + j + j * m] = sqrtAlpha * sc;
-    xs[j] = x[j]! / sc;
-  }
-  const t = thinSVD(G, m, p).s;
-  const tMin = t[t.length - 1]!;
-  if (!(tMin > 0)) return Infinity;
-  const xn = norm2(xs);
-  if (xn === 0) return 0;
-  const rn = norm2(residual(A, n, p, x, sys.c));
-  const cn = norm2(sys.c);
-  const t0 = t[0]!;
-  return EPS * (t0 / tMin + cn / (tMin * xn) + (t0 * rn) / (tMin * tMin * xn));
 }
 
 function constantFeatureWarning(sys: ScaledSystem, warnings: FitWarning[]): void {
@@ -298,9 +270,11 @@ export interface LogisticFit {
  *
  * Solver: Newton's method (not lbfgs), iterated until the step / gradient reaches the floating-point floor, so the
  * result is the optimum itself; sklearn's lbfgs with tol=1e-4 stops measurably short of it. `nIter` counts Newton
- * iterations (<= maxIter). `converged` is true when that floor was reached, or when max |gradient| of sklearn's
- * scaled objective is <= tol; otherwise a "convergence" warning is added. Multinomial coefficients and intercepts
- * sum to zero over classes (the representative lbfgs started from zero converges to).
+ * iterations (<= maxIter). `converged` is true when that floor was reached (the gradient cannot be reduced further in
+ * floating point), or when the line search stalled with max |gradient| of sklearn's objective <= tol; reaching maxIter
+ * is never converged. Otherwise a "convergence" warning is added. `tol` does not stop the iteration early.
+ * Multinomial coefficients and intercepts sum to zero over classes (the representative lbfgs started from zero
+ * converges to).
  *
  * Without a penalty (C = Infinity): complete separation throws NumericalError (no MLE exists); quasi-complete
  * separation adds a "separation" warning; a rank-deficient design returns the minimum-norm minimizer with a
@@ -317,9 +291,15 @@ export interface LogisticInternalOptions {
 }
 
 /** Above this the Newton system is solved by preconditioned CG instead of a dense Cholesky factorization. */
-function chooseDirection(n: number, dim: number): "dense" | "cg" {
-  // Forming the dense Hessian costs ~n dim^2 / 2 per iteration; CG costs ~2 n dim per Hessian-vector product.
-  return dim <= 1500 && n * dim * dim <= 2e8 ? "dense" : "cg";
+function chooseDirection(n: number, q: number, K: number): "dense" | "cg" {
+  // Forming the dense Hessian costs ~n q^2 K (K + 1) / 2 per Newton iteration; CG costs ~4 n K q per Hessian-vector
+  // product and needs only a few of them with the sampled-Hessian preconditioner (optimize/logistic.ts). Small problems
+  // always use the exact dense direction.
+  const dim = q * K;
+  if (dim > 1500) return "cg";
+  const denseCost = (n * q * q * K * (K + 1)) / 2;
+  if (denseCost <= 2e7) return "dense";
+  return denseCost <= 2e8 && q * (K + 1) < 64 ? "dense" : "cg";
 }
 
 export function fitLogisticInternal(
@@ -341,7 +321,8 @@ export function fitLogisticInternal(
   const history: Float64Array[] = [];
   const res = newton(prob, {
     maxIter,
-    direction: internal.direction ?? chooseDirection(prob.n, prob.dim),
+    noiseTerms: prob.n,
+    direction: internal.direction ?? chooseDirection(prob.n, prob.q, prob.K),
     onStep: (xk, _f) => {
       if (unpenalized) history.push(Float64Array.from(xk));
       // With no penalty, a loss sum below log 2 means every sample has its own class strictly on top: a certificate
@@ -394,13 +375,17 @@ export function fitLogisticInternal(
     }
   }
   const gradMax = prob.originalGradMaxAbs(res.g);
-  const converged = res.converged || gradMax <= tol;
+  // Converged = the Newton iteration reached its floating-point floor. Reaching maxIter is never reported as converged,
+  // whatever the gradient. `tol` only rescues a stalled line search (no further decrease of f is representable) whose
+  // gradient already satisfies sklearn's criterion max |gradient| <= tol.
+  const converged = res.converged || (res.stalled && gradMax <= tol);
   if (!converged) {
+    const why = res.stalled
+      ? `the line search stalled after ${res.nIter} Newton iteration(s) with max |gradient| ${gradMax.toExponential(2)} > tol ${tol}`
+      : `the solver did not converge within maxIter=${maxIter} Newton iterations (max |gradient| ${gradMax.toExponential(2)})`;
     warnings.push({
       code: "convergence",
-      message:
-        `The solver did not converge in ${res.nIter} Newton iteration(s) (max |gradient| ${gradMax.toExponential(2)} > tol ${tol}). ` +
-        "Increase maxIter, or check the data for separation or extreme scaling.",
+      message: `${why[0]!.toUpperCase()}${why.slice(1)}. Increase maxIter, or check the data for separation or extreme scaling.`,
     });
   }
   if (!Number.isFinite(maxAbsOf(coef)) || !Number.isFinite(maxAbsOf(intercept))) {

@@ -138,7 +138,7 @@ L5（内部の整合）: 行の和が 1（1e-12·K 以内）、各要素が [0, 
 | fit 済みは別の型で読み取り専用 | 同じファイル（代入、push、fitted 型の fit、Fitted* を値として使う、がすべて型エラー）。実行時は Fitted* を値として export しないこと、fit 前のインスタンスが predict などを持たないこと |
 | `number[][]`、readonly の行、`Float64Array[]`、`DenseMatrix`、`Float64Array` と `Int32Array` の y をそのまま渡せる | 型は api-types、実行時は各適合テストの「all input forms give identical results」 |
 | ラベルの型が fit から predict へ流れる | api-types（`"spam" \| "ham"`、Float64Array → number） |
-| Node で ESM として動く | `package.test.ts`: src から一時ディレクトリにビルドし（リポジトリの dist は使わない）、package.json の `name`（0.1.1 からは `@r-hashi01/learnts`。テストに名前を書き込まず、package.json から読む）で `node_modules/<name>` として置いて、`<name>` が置いたビルドの `dist/index.js` に解決することを確かめ、`<name>` と 4 つのサブパスを `import` し、エンドツーエンドで計算する。`require` は失敗する。型検査とブラウザの束ねも同じ名前で行う |
+| Node で ESM として動く | `package.test.ts`: src から一時ディレクトリにビルドし（リポジトリの dist は使わない）、package.json の `name`（0.1.1 からは `@r-hashi01/learnts`。テストに名前を書き込まず、package.json から読む）で `node_modules/<name>` として置いて、`<name>` が置いたビルドの `dist/index.js` に解決することを確かめ、`<name>` と 4 つのサブパスを `import` し、エンドツーエンドで計算する。`require` は、ES モジュールを require できる Node（`process.features.require_module`、20.19 / 22.12 以降）では読み込めて計算でき、それより古い Node では ERR_REQUIRE_ESM で失敗する（0.1.3 から。U6。0.1.2 までは「require は失敗する」）。型検査とブラウザの束ねも同じ名前で行う |
 | ブラウザで動く | 同: esbuild で `platform: "browser"` で束ね（Node の組み込みは解決できない）、Node のグローバルも DOM もない素の realm（`vm.runInNewContext`）で読み込んで計算する。ビルド後の JS と d.ts に Node の組み込み、`require`、`process`、`Buffer`、DOM の参照がないこと |
 | 使う部分だけ取り込める | 同: ルートから `accuracyScore` だけを import して束ねた結果に、推定器のコードが入らないこと。package.json が `type: module`、`sideEffects: false`、依存なし、exports の先が存在する |
 | 利用者の型検査 | 同: 利用者のプロジェクトを `NodeNext` と `Bundler` の 2 通り、strict、exactOptionalPropertyTypes、`lib: ES2022 + DOM`、`types: []`（@types/node なし）、`skipLibCheck: false` で型検査する |
@@ -167,3 +167,15 @@ sklearn と同じ添字（numpy の RandomState）まで求めるかどうかは
 3. 5 節の太字の 5 件で、sklearn より良い振る舞いを求めること
 4. スケーラーの NaN は、sklearn と同じく欠損として扱っても、ValidationError でもよいこと
 5. 未決事項 2（train_test_split の添字を sklearn と同じにするか）の決定を `reference/decisions.json` に入れること
+
+## 11. 0.1.3 で足した基準（2026-12-13、外部検証 code.md F1・F3・F5、user.md 1、user-verification.md U4 を受けて）
+
+テストは `test/stability/conditioning.test.ts`、fixture は `reference/conditioning/`（`generate.py` で作る。厳密解は Python の fractions、ロジスティックの最適点は Decimal 90 桁の Newton、分離していないことは LP で確かめる。2 回作って MANIFEST の sha256 が同じ）。基準の数は fixture の `criteria` にある。
+
+- **警告がなければ係数はこれだけ正確（最小二乗と Ridge）。** `ill-conditioned` も `rank-deficient` も出さないなら、すべての係数 j で `|b_j − b*_j| ≤ 1e-6 · max(|b*_j|, 1e-3 · max_k |b*_k|)`、切片は `1e-6 · (|ȳ| + Σ_j |x̄_j b*_j|)` 以内（b* は与えた double の値の厳密解）。1e-6 は実装の警告のしきい値 ILL_CONDITIONED_BOUND（1e-7）の 10 倍。係数ごとに測るのは、列の尺度で重みを付けた誤差（平衡化した問題の誤差）では、小さい列の係数の誤差が隠れるから（F1 はこれで見逃した）。警告を出したときは、予測値が厳密な当てはめと `1e-6 · max|y|` 以内であればよい。入力は F1 の 12 点（切片あり・なし）、同じ点の Ridge（α = r · s_min²、r は 1e-6〜10）、列の尺度の比 1e4〜1e8 × 共線性 1e-3〜1e-7 × ノイズの族（162 件と Ridge 108 件）。単位が違うだけで共線でない 12 件（benign）は、警告を出さずに正確であること（何でも警告する直し方を通さない）
+- **数値的な階数は sklearn の rank_ と同じ**（変異 M1）。特異値の比が min(n,p)·ε と max(n,p)·ε の間にある 3 件。rank < p なら `rank-deficient`
+- **罰則なしの LogisticRegression も、警告がなければ係数は正確**（変異 M6）。既定のオプションで `ill-conditioned`・`rank-deficient`・`separation`・`convergence` のどれも出さないなら、係数は厳密な最適点と係数ごとに 1e-5（同じ下限つき）、切片は `1e-5 · (|b*| + Σ_j max_i|x_ij| |w*_j|)` 以内。警告を出したときは確率が有限で和が 1（最適点からの目的関数の差は表示だけ）。入力は 2 列が 1e-1〜1e-8 の共線、標準化した κ は 2e1〜2e8 の 21 件
+- **収束の報告が正直（U4、F5）。** converged=true で `convergence` 警告がないなら、返した解での sklearn の目的関数の勾配の最大値が tol 以下。反復の上限で止まった fit（同じ入力で maxIter + 1 にすると先へ進む）は収束を主張しない。ちょうど上限の反復で基準を満たして止まったなら主張してよい。2〜4 クラス、tol は 1e-1・1e-4・1e-8、maxIter は 0〜8
+- **r2Score と score() の極端な大きさ（user.md 1）。** 値を 1e-300〜1e300 倍しても、厳密な R² と 1e-12（score は厳密な当てはめの R² と 1e-9）以内か、NumericalError。yTrue が定数のとき（forceFinite の既定）は、予測が 1 つでも違えば 0、全部同じなら 1（1e-200 では差の 2 乗がアンダーフローし、素朴な計算は 1 を返す）
+
+これらは 0.1.2 と同じ src（main fe9c734）では 73 件落ちる（F1 の 12 点 2 とその Ridge 5、列の尺度の族 40（Ridge の族 108 件は落ちない）、r2Score 9、score 5、U4 12。全 350 件。M1 と M6 の検査は 0.1.2 では通り、その変異で落ちる）。CommonJS の require（U6）は 7 節の package.test.ts でも見る（0.1.2 では落ちる。exports の "default" 条件は "import" と並べても置き換えてもよい）。学習前の推定器の実行時の検査（api-types.test.ts）は、学習後の API がないこと、または型に出さない predict などが ValidationError（メッセージに fit）を投げることを認める（ux.md U6 の案。値を返したら落ちる）。速さと誤用の基準（user-verification.md の S1〜S3、S5、U1、U2、U4、U5、U6）は、テストではなく検査役の蓄積のスクリプトで判定のときに測る。保存と復元（V5、U3、D3 (c)）は 0.2 で、0.1.3 の判定の外。

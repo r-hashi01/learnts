@@ -113,12 +113,10 @@ Where scikit-learn is silently wrong or permissive, learnts is stricter:
   convergence, and up to 0.87 when it raised `ConvergenceWarning` (unscaled data). On standardized data
   learnts agrees with scikit-learn run to `tol=1e-12, max_iter=100000` within 3e-6. `nIter` counts
   Newton steps.
-  <!-- TODO(numerics): the solver's stopping rule and speed are being changed for 0.1.3; re-run the
-  probability comparison on the final build and update the three numbers above if they move. -->
-- `tol` (LogisticRegression): TODO(numerics) <!-- describe what tol controls in 0.1.3 (stopping rule
-  vs. convergence test) once the solver change lands, then delete the 0.1.2 sentence. --> In 0.1.2
-  `tol` did not stop the solver early; it was only used to decide whether a run that reached `maxIter`
-  counts as converged.
+- `tol` (LogisticRegression) is accepted for compatibility but does not stop the solver early: it
+  always runs to the optimum at floating-point precision (typically 5 to 10 Newton steps), so results
+  do not depend on `tol`. It is used only when the line search stalls before that point; such a fit
+  counts as converged if the largest gradient entry is <= `tol`. Reaching `maxIter` is never converged.
 - `LogisticRegression({ penalty: "none" })` on perfectly separable data throws `NumericalError` (the
   maximum-likelihood estimate does not exist); quasi-separation returns a model with a `"separation"`
   warning. Use the default `penalty: "l2"` for such data.
@@ -189,9 +187,9 @@ Nothing is printed. The codes are stable:
 
 | `code` | Produced by | Meaning | What to do |
 |---|---|---|---|
-| `"convergence"` | `LogisticRegression` | the solver stopped at `maxIter` before converging (`fitted.converged` is `false`) | scale the features, raise `maxIter` |
+| `"convergence"` | `LogisticRegression` | the solver reached `maxIter`, or its line search stalled above `tol` (`fitted.converged` is `false`; the message says which) | scale the features, raise `maxIter` |
 | `"rank-deficient"` | `LinearRegression`, `Ridge` (`alpha: 0`), `LogisticRegression` (`penalty: "none"`) | columns are linearly dependent; the minimum-norm solution was returned (as scikit-learn) | drop duplicate / constant columns if you need unique coefficients |
-| `"ill-conditioned"` | the same three | the coefficients are very sensitive to rounding (the message gives the condition number) | rescale or remove nearly collinear columns, or use `Ridge` with a larger `alpha` |
+| `"ill-conditioned"` | the same three | a first-order bound on the coefficients' relative error exceeds 1e-7, so individual coefficients may be inaccurate; predictions stay reliable. The bound is conservative: columns of very different scales (e.g. 1e6 next to 1) can trigger it even when the coefficients are accurate | rescale or remove nearly collinear columns, or use `Ridge` with a larger `alpha` |
 | `"constant-feature"` | `LinearRegression` (and `Ridge` with `alpha: 0`) with an intercept | a column is constant | drop the column |
 | `"separation"` | `LogisticRegression` (`penalty: "none"`) | the classes are (quasi-)separated, so the unpenalized coefficients are not well determined | use `penalty: "l2"` |
 
@@ -208,11 +206,12 @@ of features `p`. Measured on an Apple Silicon Mac, Node 22.23, median of 5 runs 
 | `LinearRegression` / `Ridge` fit | 100,000 x 50 | 0.53 s |
 | `LinearRegression` / `Ridge` fit | 2,000 x 500 | 2.9 s |
 | `LinearRegression` / `Ridge` fit | 1,000 x 1,000 | 21 s |
-| `LogisticRegression` fit, 2 classes | 10,000 x 20 | TODO(numerics) |
-| `LogisticRegression` fit, 3 classes | 10,000 x 20 | TODO(numerics) |
-| `LogisticRegression` fit, 3 classes (slowest of 10 random datasets) | 50,000 x 20 | TODO(numerics) |
-| `LogisticRegression` fit, 5 classes | 100,000 x 50 | TODO(numerics) |
+| `LogisticRegression` fit, 2 classes | 10,000 x 20 | 33 ms |
+| `LogisticRegression` fit, 3 classes | 10,000 x 20 | 52 ms |
+| `LogisticRegression` fit, 3 classes (slowest of 10 random datasets) | 50,000 x 20 | 0.25 s (median 0.24 s) |
+| `LogisticRegression` fit, 5 classes | 100,000 x 50 | 2.1 s |
 | `StandardScaler` fit / transform | 100,000 x 20 | 24 ms / 72 ms |
+| `LogisticRegression` fit, 10 classes (digits, standardized) | 1,797 x 64 | 0.65 s |
 | `predict` of one row (`LinearRegression`) | 1 x 20 | 0.5 µs |
 
 In a browser, a fit that takes more than about 100 ms freezes the page; run it in a Web Worker and

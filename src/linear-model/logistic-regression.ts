@@ -1,4 +1,4 @@
-import { ValidationError, withDefault, checkOptionsObject } from "../core/errors.js";
+import { ValidationError, withDefault, checkOptions, describeValue } from "../core/errors.js";
 import { checkSameLength, toDense, uniqueLabels } from "../core/matrix.js";
 import type { FitWarning, Label, MatrixLike } from "../core/types.js";
 import { fitLogistic } from "../internal/solvers.js";
@@ -7,18 +7,38 @@ import { pairwiseSum } from "../metrics/_numeric.js";
 import { accuracyScore } from "../metrics/classification.js";
 import { checkBoolean, checkPredictX, freezeWarnings, linearScores } from "./_common.js";
 
+/** Hyperparameters of {@link LogisticRegression} (sklearn `LogisticRegression(...)`). Omitted fields take their defaults; unknown keys are rejected. */
 export interface LogisticRegressionParams {
   /** "l2" (default) or "none" (sklearn `penalty=None`; `C` is then ignored). */
-  readonly penalty?: "l2" | "none";
+  readonly penalty?: "l2" | "none" | undefined;
   /** Inverse regularization strength, > 0 (Infinity means no penalty). Default 1. */
-  readonly C?: number;
+  readonly C?: number | undefined;
   /** Fit an (unpenalized) intercept. Default true. */
-  readonly fitIntercept?: boolean;
+  readonly fitIntercept?: boolean | undefined;
   /** Maximum solver iterations, integer >= 0. Default 100. */
-  readonly maxIter?: number;
-  /** Solver tolerance, >= 0. Default 1e-4. */
-  readonly tol?: number;
+  readonly maxIter?: number | undefined;
+  /**
+   * Gradient tolerance, >= 0. Default 1e-4. Accepted for scikit-learn compatibility, but it does not stop the solver
+   * early: the Newton solver always runs to the optimum at floating-point precision (typically 5-10 iterations), so
+   * results do not depend on `tol`. It is used only when the line search stalls before that floor: such a fit counts
+   * as converged if max |gradient| of scikit-learn's objective is <= tol. Reaching `maxIter` is never converged.
+   */
+  readonly tol?: number | undefined;
 }
+
+/** scikit-learn options LogisticRegression does not have, keyed by lower-case name without `_`. */
+const LOGISTIC_UNSUPPORTED: Readonly<Record<string, string>> = {
+  solver: "LogisticRegression has one built-in solver (Newton's method with a line search), which solves the same problem as sklearn's default lbfgs.",
+  multiclass: "3 or more classes always use the multinomial (softmax) model, sklearn's default; one-vs-rest is not implemented.",
+  classweight: "class weights are not implemented.",
+  dual: "only the primal problem is solved.",
+  interceptscaling: "it only matters for sklearn's liblinear solver; the intercept is fitted directly.",
+  l1ratio: 'only penalty "l2" and "none" are implemented (no elastic net).',
+  warmstart: "every fit starts from zero coefficients.",
+  verbose: "learnts never prints; read the fitted model's warnings instead.",
+  njobs: "learnts runs single-threaded and has no parallelism option.",
+  randomstate: "the solver is deterministic and uses no randomness.",
+};
 
 /**
  * Logistic regression classifier (sklearn `LogisticRegression` with the default lbfgs semantics):
@@ -28,34 +48,41 @@ export interface LogisticRegressionParams {
  * the solver tolerance; compare predictions and probabilities.
  */
 export class LogisticRegression {
+  /** "l2" or "none" (sklearn `penalty`; `None` is "none"). Default "l2". */
   readonly penalty: "l2" | "none";
+  /** Inverse regularization strength (sklearn `C`), > 0; ignored when penalty is "none". Default 1. */
   readonly C: number;
+  /** Whether an intercept is fitted (sklearn `fit_intercept`). Default true. */
   readonly fitIntercept: boolean;
+  /** Maximum solver iterations (sklearn `max_iter`), integer >= 0. Default 100. */
   readonly maxIter: number;
+  /** Gradient tolerance (sklearn `tol`), >= 0. Default 1e-4. Does not stop the solver early; see `LogisticRegressionParams.tol`. */
   readonly tol: number;
   constructor(params: LogisticRegressionParams = {}) {
-    checkOptionsObject(params, "params");
+    checkOptions(params, "LogisticRegression", ["penalty", "C", "fitIntercept", "maxIter", "tol"], LOGISTIC_UNSUPPORTED, "params");
     if ((params.penalty as unknown) === null) {
       throw new ValidationError('penalty must not be null; use "none" for no penalty (sklearn penalty=None), or omit it for "l2".');
     }
     const penalty = withDefault(params.penalty, "l2", "penalty");
     if (penalty !== "l2" && penalty !== "none") throw new ValidationError(`penalty must be "l2" or "none"; got ${JSON.stringify(penalty)}.`);
     const C = withDefault(params.C, 1, "C");
-    if (typeof C !== "number" || Number.isNaN(C) || C <= 0) throw new ValidationError(`C must be a number > 0; got ${String(C)}.`);
+    if (typeof C !== "number" || Number.isNaN(C) || C <= 0) throw new ValidationError(`C must be a number > 0; got ${describeValue(C)}.`);
     const maxIter = withDefault(params.maxIter, 100, "maxIter");
     if (typeof maxIter !== "number" || !Number.isInteger(maxIter) || maxIter < 0) {
-      throw new ValidationError(`maxIter must be an integer >= 0; got ${String(maxIter)}.`);
+      throw new ValidationError(`maxIter must be an integer >= 0; got ${describeValue(maxIter)}.`);
     }
     const tol = withDefault(params.tol, 1e-4, "tol");
-    if (typeof tol !== "number" || !Number.isFinite(tol) || tol < 0) throw new ValidationError(`tol must be a finite number >= 0; got ${String(tol)}.`);
+    if (typeof tol !== "number" || !Number.isFinite(tol) || tol < 0) throw new ValidationError(`tol must be a finite number >= 0; got ${describeValue(tol)}.`);
     this.penalty = penalty;
     this.C = C;
     this.fitIntercept = checkBoolean(withDefault(params.fitIntercept, true, "fitIntercept"), "fitIntercept");
     this.maxIter = maxIter;
     this.tol = tol;
+    Object.freeze(this);
   }
   /** Fit on labels `y`. The label type is carried into the fitted model: `predict` returns the same type. */
   fit<L extends Label>(X: MatrixLike, y: ReadonlyArray<L>): FittedLogisticRegression<L>;
+  /** Fit on numeric labels given as any numeric array (e.g. `Float64Array`); `predict` returns numbers. */
   fit(X: MatrixLike, y: ArrayLike<number>): FittedLogisticRegression<number>;
   fit(X: MatrixLike, y: ReadonlyArray<Label> | ArrayLike<number>): FittedLogisticRegression<Label> {
     const M = toDense(X, "X");
@@ -86,7 +113,7 @@ export class LogisticRegression {
     if (!r.converged && !warnings.some((w) => w.code === "convergence")) {
       warnings.push({ code: "convergence", message: `The solver did not converge in maxIter=${this.maxIter} iterations. Increase maxIter or scale the data.` });
     }
-    const params: Required<LogisticRegressionParams> = Object.freeze({
+    const params: FittedLogisticRegression<Label>["params"] = Object.freeze({
       penalty: this.penalty, C: this.C, fitIntercept: this.fitIntercept, maxIter: this.maxIter, tol: this.tol,
     });
     return new FittedLogisticRegression<Label>(
@@ -99,7 +126,8 @@ export class LogisticRegression {
 export class FittedLogisticRegression<L extends Label> {
   /** @internal */
   constructor(
-    readonly params: Required<LogisticRegressionParams>,
+    /** The resolved hyperparameters (defaults filled in). */
+    readonly params: { readonly [K in keyof LogisticRegressionParams]-?: Exclude<LogisticRegressionParams[K], undefined> },
     /** Sorted class labels (sklearn `classes_`). */
     readonly classes: readonly L[],
     /** Shape (1, nFeatures) for binary, (nClasses, nFeatures) otherwise (sklearn `coef_`). */
@@ -108,8 +136,14 @@ export class FittedLogisticRegression<L extends Label> {
     readonly intercept: readonly number[],
     /** Solver iterations (sklearn `n_iter_[0]`). */
     readonly nIter: number,
+    /** True when the solver reached the optimum (floating-point floor); false, with a `convergence` warning, otherwise (e.g. maxIter reached). */
     readonly converged: boolean,
+    /** Number of features (columns) seen by `fit` (sklearn `n_features_in_`). */
     readonly nFeaturesIn: number,
+    /**
+     * Conditions detected by `fit` that did not stop it (e.g. `convergence`, `separation`); empty when there are none. Frozen.
+     * sklearn has no such attribute: it emits Python warnings, if anything.
+     */
     readonly warnings: readonly FitWarning[],
   ) {
     Object.freeze(this);

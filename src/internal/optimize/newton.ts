@@ -5,6 +5,7 @@
  * (close to) machine precision instead of stopping at a loose gradient tolerance.
  */
 import { cholesky, choleskySolve } from "../linalg/cholesky.js";
+import { thinSVD } from "../linalg/svd.js";
 
 const EPS = 2.220446049250313e-16;
 
@@ -20,6 +21,18 @@ export interface SmoothConvexProblem {
   hessDiag(out: Float64Array): void;
   /** Optional: project a direction onto the subspace the iterates live in (e.g. removing non-identifiable directions). */
   project?(v: Float64Array): void;
+  /**
+   * Optional: a square root J (column-major rows x dim, J^T J = H up to directions removed by `project`) at the last
+   * evaluated x. Used when H is too ill-conditioned for Cholesky: the SVD of J sees condition kappa(J), not kappa(J)^2.
+   */
+  sqrtHessian?(): { readonly J: Float64Array; readonly rows: number };
+  /**
+   * Optional: a symmetric positive definite approximation M of H at the last evaluated x, returned as z = M^-1 r.
+   * Used as the CG preconditioner instead of the diagonal; it must preserve the subspace of `project`.
+   */
+  preconditioner?(): ((r: Float64Array, z: Float64Array) => void) | null;
+  /** Optional: an estimate of the absolute rounding error of f at the last evaluated x (beyond eps |f| per term). */
+  roundoff?(): number;
 }
 
 export interface NewtonOptions {
@@ -27,6 +40,11 @@ export interface NewtonOptions {
   readonly direction: "dense" | "cg";
   /** Called after each accepted step with the new iterate (the problem cache is at this iterate). May throw. */
   readonly onStep?: (x: Float64Array, f: number) => void;
+  /**
+   * Number of terms summed to evaluate f (e.g. the number of samples). Sets the rounding level of f,
+   * ~ noiseTerms * eps * |f|, below which the line search can no longer certify a decrease of f.
+   */
+  readonly noiseTerms?: number;
 }
 
 export interface NewtonResult {
@@ -68,6 +86,7 @@ function denseDirection(prob: SmoothConvexProblem, g: Float64Array): Float64Arra
   }
   for (let i = 0; i < d; i++) for (let j = 0; j < d; j++) H[i * d + j] = H[i * d + j]! * D[i]! * D[j]!;
   let L = cholesky(H, d, d * EPS);
+  if (L === null && prob.sqrtHessian) return svdDirection(prob, g);
   if (L === null) {
     const diag = new Float64Array(d);
     for (let i = 0; i < d; i++) diag[i] = H[i * d + i]!;
@@ -83,23 +102,56 @@ function denseDirection(prob: SmoothConvexProblem, g: Float64Array): Float64Arra
   return out;
 }
 
-/** Preconditioned CG on H d = -g, stopped at relative residual `forcing`. */
-function cgDirection(prob: SmoothConvexProblem, g: Float64Array): Float64Array {
+/**
+ * d = -H^+ g from the SVD of a square root J of H (H = V S^2 V^T): accurate when kappa(H) approaches 1/eps, where
+ * forming and factoring H loses the small eigenvalues. Singular values below rows * eps * s_0 are treated as zero.
+ */
+function svdDirection(prob: SmoothConvexProblem, g: Float64Array): Float64Array {
   const d = prob.dim;
-  const diag = new Float64Array(d);
-  prob.hessDiag(diag);
-  let dmax = 0;
-  for (let i = 0; i < d; i++) dmax = Math.max(dmax, diag[i]!);
-  const floor = (dmax > 0 ? dmax : 1) * 1e-12;
+  const { J, rows } = prob.sqrtHessian!();
+  const svd = thinSVD(J, rows, d);
+  const s = svd.s;
+  const s0 = s[0] ?? 0;
+  const cut = Math.max(rows, d) * EPS * s0;
+  const out = new Float64Array(d);
+  for (let i = 0; i < svd.k; i++) {
+    const si = s[i]!;
+    if (!(si > cut)) break;
+    let vg = 0;
+    for (let j = 0; j < d; j++) vg += svd.V[i * d + j]! * g[j]!;
+    const w = -vg / (si * si);
+    for (let j = 0; j < d; j++) out[j]! += svd.V[i * d + j]! * w;
+  }
+  return out;
+}
+
+/**
+ * Preconditioned CG on H d = -g, stopped at residual `forcing`: min(0.1, sqrt|g|) |g| (superlinear inexact Newton), but
+ * never tighter than half the gradient level `gTarget` at which the Newton loop stops (a full step with residual rho
+ * leaves a gradient of about rho, so solving further is wasted work).
+ */
+function cgDirection(prob: SmoothConvexProblem, g: Float64Array, gTarget: number): Float64Array {
+  const d = prob.dim;
   const minv = new Float64Array(d);
-  for (let i = 0; i < d; i++) minv[i] = 1 / Math.max(diag[i]!, floor);
+  let precond = prob.preconditioner?.() ?? null;
+  if (precond === null) {
+    const diag = new Float64Array(d);
+    prob.hessDiag(diag);
+    let dmax = 0;
+    for (let i = 0; i < d; i++) dmax = Math.max(dmax, diag[i]!);
+    const floor = (dmax > 0 ? dmax : 1) * 1e-12;
+    for (let i = 0; i < d; i++) minv[i] = 1 / Math.max(diag[i]!, floor);
+    precond = (r, z) => {
+      for (let i = 0; i < d; i++) z[i] = minv[i]! * r[i]!;
+    };
+  }
   const gnorm = Math.sqrt(dot(g, g));
-  const forcing = Math.min(0.1, Math.sqrt(gnorm)) * gnorm;
+  const forcing = Math.max(Math.min(0.1, Math.sqrt(gnorm)) * gnorm, 0.5 * gTarget);
   const x = new Float64Array(d);
   const r = new Float64Array(d);
   for (let i = 0; i < d; i++) r[i] = -g[i]!;
   const z = new Float64Array(d);
-  for (let i = 0; i < d; i++) z[i] = minv[i]! * r[i]!;
+  precond(r, z);
   const p = Float64Array.from(z);
   const Hp = new Float64Array(d);
   let rz = dot(r, z);
@@ -108,7 +160,7 @@ function cgDirection(prob: SmoothConvexProblem, g: Float64Array): Float64Array {
     prob.hessVec(p, Hp);
     const pHp = dot(p, Hp);
     if (!(pHp > 0)) {
-      if (it === 0) for (let i = 0; i < d; i++) x[i] = minv[i]! * -g[i]!;
+      if (it === 0) precond(r, x);
       break;
     }
     const a = rz / pHp;
@@ -117,7 +169,7 @@ function cgDirection(prob: SmoothConvexProblem, g: Float64Array): Float64Array {
       r[i]! -= a * Hp[i]!;
     }
     if (Math.sqrt(dot(r, r)) <= forcing) break;
-    for (let i = 0; i < d; i++) z[i] = minv[i]! * r[i]!;
+    precond(r, z);
     const rzNew = dot(r, z);
     const beta = rzNew / rz;
     rz = rzNew;
@@ -143,7 +195,7 @@ export function newton(prob: SmoothConvexProblem, opts: NewtonOptions): NewtonRe
       converged = true;
       break;
     }
-    const step = opts.direction === "dense" ? denseDirection(prob, g) : cgDirection(prob, g);
+    const step = opts.direction === "dense" ? denseDirection(prob, g) : cgDirection(prob, g, 1e-13 * g0);
     prob.project?.(step);
     let gd = dot(g, step);
     if (!(gd < 0)) {
@@ -155,6 +207,28 @@ export function newton(prob: SmoothConvexProblem, opts: NewtonOptions): NewtonRe
     nIter++;
     let t = 1;
     let accepted = false;
+    const fNoise = Math.max(Math.max(1, opts.noiseTerms ?? 1) * EPS * Math.abs(f), prob.roundoff?.() ?? 0);
+    if (decrement <= 4 * fNoise) {
+      // The predicted decrease is below the rounding level of f, so comparing f values is noise (an Armijo test would
+      // reject the full step at random and creep along with tiny steps). Judge the full Newton step by the gradient:
+      // in this quadratic regime it must cut the gradient sharply; if it cannot, the gradient is at its
+      // floating-point floor, which is convergence.
+      const gMax = maxAbs(g);
+      for (let i = 0; i < dim; i++) xTrial[i] = x[i]! + step[i]!;
+      const fTrial = prob.evaluate(xTrial, gTrial);
+      if (Number.isFinite(fTrial) && maxAbs(gTrial) <= 0.5 * gMax) {
+        x.set(xTrial);
+        f = fTrial;
+        const tmp = g;
+        g = gTrial;
+        gTrial = tmp;
+        opts.onStep?.(x, f);
+        continue;
+      }
+      f = prob.evaluate(x, g); // restore the cache at x
+      converged = true;
+      break;
+    }
     const slack = 8 * EPS * Math.abs(f);
     for (let ls = 0; ls < 60; ls++) {
       for (let i = 0; i < dim; i++) xTrial[i] = x[i]! + t * step[i]!;

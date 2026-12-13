@@ -57,17 +57,20 @@ describe("package manifest", () => {
     expect(NAME).toMatch(/^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/);
     expect((JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as { name: string }).name).toBe(NAME);
   });
-  it("is ESM-only, side-effect free, with no runtime dependencies and existing export targets", () => {
+  it("is ESM (type: module), side-effect free, with no runtime dependencies and existing export targets", () => {
     const pkg = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as Record<string, unknown>;
     expect(pkg.type).toBe("module");
     expect(pkg.sideEffects).toBe(false);
     expect(pkg.dependencies ?? {}).toEqual({});
-    const exp = pkg.exports as Record<string, string | { types: string; import: string }>;
+    const exp = pkg.exports as Record<string, string | { types: string; import?: string; default?: string }>;
     for (const sub of [".", ...Object.keys(SUBPATHS).map((s) => `./${s}`)]) {
-      const t = exp[sub] as { types: string; import: string };
+      const t = exp[sub] as { types: string; import?: string; default?: string };
       expect(t, `exports["${sub}"]`).toBeDefined();
       expect(existsSync(join(pkgDir, t.types)), t.types).toBe(true);
-      expect(existsSync(join(pkgDir, t.import)), t.import).toBe(true);
+      // 0.1.3 (U6) adds a "default" condition next to (or instead of) "import"; every JS target given must exist
+      const targets = [t.import, t.default].filter((x): x is string => typeof x === "string");
+      expect(targets.length, `exports["${sub}"] has an import or default target`).toBeGreaterThan(0);
+      for (const x of targets) expect(existsSync(join(pkgDir, x)), x).toBe(true);
     }
   });
   it("built JavaScript and declarations use no Node built-ins, require, process, Buffer or DOM globals", () => {
@@ -93,10 +96,24 @@ describe("Node ESM", () => {
       for (const k of names) expect(keys).toContain(k);
     });
   }
-  it("CommonJS require is not offered (ESM only): the package is found but exports no require condition", () => {
-    // The error code tells "found, but not offered to require" apart from MODULE_NOT_FOUND (a wrong name).
-    const code = execFileSync(process.execPath, ["-e", `try { require(${js(NAME)}); console.log("LOADED"); } catch (e) { console.log(e.code); }`], { cwd: consumer, encoding: "utf8" }).trim();
-    expect(["ERR_PACKAGE_PATH_NOT_EXPORTED", "ERR_REQUIRE_ESM"]).toContain(code);
+  it("CommonJS require (U6): loads and computes where Node can require ESM, otherwise fails with ERR_REQUIRE_ESM", () => {
+    // user-verification.md U6 (agreed 2026-12-13): CommonJS users must either get a working package or a clear error.
+    // Node >= 20.19 / 22.12 can require() an ES module (process.features.require_module); older Node cannot.
+    const out = execFileSync(process.execPath, ["-e", [
+      `try {`,
+      `  const L = require(${js(NAME)}); const M = require(${js(spec("metrics"))});`,
+      `  const m = new L.LinearRegression().fit([[0], [1], [2]], [1, 3, 5]);`,
+      `  console.log(JSON.stringify(["LOADED", m.predict([[3]])[0], typeof M.r2Score]));`,
+      `} catch (e) { console.log(JSON.stringify([e.code ?? String(e)])); }`,
+    ].join("\n")], { cwd: consumer, encoding: "utf8" }).trim();
+    const r = JSON.parse(out) as [string, number?, string?];
+    if ((process.features as { require_module?: boolean }).require_module === true) {
+      expect(r[0], out).toBe("LOADED");
+      expect(r[1]).toBeCloseTo(7, 12);
+      expect(r[2]).toBe("function");
+    } else {
+      expect(r[0], out).toBe("ERR_REQUIRE_ESM");
+    }
   });
   it("works end to end in Node through the package entry points", () => {
     const out = execFileSync(process.execPath, ["--input-type=module", "-e", [

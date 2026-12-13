@@ -118,9 +118,26 @@ describe("public API surface (runtime)", () => {
     expect(keys.filter((k) => k.startsWith("Fitted"))).toEqual([]);
     for (const k of ["toDense", "toVector", "toLabels", "fitLeastSquares", "fitRidge", "fitLogistic", "notImplemented"]) expect(keys).not.toContain(k);
   });
-  it("unfitted estimators carry no fitted API at runtime either", () => {
+  it("unfitted estimators carry no fitted API at runtime either (absent, or a ValidationError that points to fit's result)", () => {
+    // 0.1.3 may add untyped predict/transform stubs to unfitted classes that throw a helpful error (ux.md U6); they
+    // must never compute anything. Fitted data fields must be absent (undefined) or throw the same way.
     for (const e of [new LinearRegression(), new Ridge(), new LogisticRegression(), new StandardScaler(), new MinMaxScaler()]) {
-      for (const k of ["predict", "predictProba", "transform", "coef", "intercept", "mean", "classes"]) expect(k in e).toBe(false);
+      const r = e as unknown as Record<string, unknown>;
+      for (const k of ["predict", "predictProba", "transform"]) {
+        if (!(k in e)) continue;
+        expect(typeof r[k], k).toBe("function");
+        let err: unknown;
+        try { (r[k] as (x: unknown) => unknown).call(e, [[1, 2]]); } catch (x) { err = x; }
+        expect(err, `${e.constructor.name}.${k} before fit`).toBeInstanceOf(api.ValidationError);
+        expect((err as Error).message).toMatch(/fit/);
+      }
+      for (const k of ["coef", "intercept", "mean", "classes"]) {
+        let v: unknown;
+        let err: unknown;
+        try { v = r[k]; } catch (x) { err = x; }
+        if (err !== undefined) expect(err).toBeInstanceOf(api.ValidationError);
+        else expect(v, `${e.constructor.name}.${k} before fit`).toBeUndefined();
+      }
     }
   });
   it("outputs are fresh arrays: mutating one result does not change the next result", () => {

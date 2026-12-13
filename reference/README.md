@@ -8,6 +8,7 @@ learnts を scikit-learn と突き合わせるための、正解の入出力と�
 | `.venv/` | その環境（CPython 3.9.9、darwin arm64、OpenBLAS 0.3.27）。git には入れない |
 | `generate.py`、`gen/` | fixture の生成スクリプト。バージョンが固定と違うと止まる |
 | `fixtures/*.json` | 正解の入出力。`MANIFEST.json` に版と sha256 |
+| `conditioning/` | 0.1.3 で足した、条件の悪い入力の厳密解（`generate.py`、`conditioning.json`、`MANIFEST.json`）。`test/stability/conditioning.test.ts` が使う。基準は CRITERIA.md 11 節。作り直しは `reference/.venv/bin/python -I reference/conditioning/generate.py <出力先>` で、MANIFEST の sha256 が同じになる |
 | `decisions.json` | テストが依存する決定（未決事項 2） |
 | `inspection.sha256` | 検査役が置いたファイルの sha256（改ざんの検出用） |
 | `CRITERIA.md` | 合格の基準 |
