@@ -29,9 +29,12 @@ workflow does can make a version public without the owner's approval. The guild 
 or approve workflow runs, and does not create, push or move tags. `gh-guild` refuses starting and approving
 runs (`workflows/<id>/dispatches`, `runs/<id>/approve`, `pending_deployments`), re-running a run or job
 (`POST actions/runs/<id>/rerun`, `actions/runs/<id>/rerun-failed-jobs`, `actions/jobs/<id>/rerun`), and
-creating or moving a branch or tag through the API (`POST git/refs`; `PATCH`/`PUT` on
-`git/refs/heads|tags/…`); the re-runs and `POST git/refs` since 2026-12-13. A `git push` of a tag is outside
-`gh-guild`: not pushing tags stays the guild's rule.
+creating a ref with `POST git/refs` and moving one with `PATCH`/`PUT` on `git/refs/heads|tags/…`; the
+re-runs and `POST git/refs` since 2026-12-13. It does not refuse every way to a tag or a re-run:
+`POST releases` with a new `tag_name` creates a lightweight tag (`plan` would then fail, nothing staged), and
+re-requesting a check suite or check run is let through (whether that re-runs Actions jobs is not
+checked). A `git push` of a tag is outside `gh-guild` too. The guild sends none of these: that part stays
+the guild's rule.
 
 ## What the release workflow does
 
@@ -113,8 +116,9 @@ Merges that follow each other:
 
 Nobody re-runs a release run; the next merge is the retry (the owner's decision: a release starts only
 from a merge). `gh-guild` refuses the re-run endpoints (`POST actions/runs/<id>/rerun`,
-`actions/runs/<id>/rerun-failed-jobs`, `actions/jobs/<id>/rerun`; "re-running workflow runs or jobs"), so
-the guild cannot re-run; someone with the run's page (the owner) could, and should not. A re-run would make
+`actions/runs/<id>/rerun-failed-jobs`, `actions/jobs/<id>/rerun`; "re-running workflow runs or jobs"); the
+guild also does not re-request check suites or check runs, which `gh-guild` lets through. Someone with the
+run's page (the owner) could re-run, and should not. A re-run would make
 nothing public (the owner's approval on npm is the gate), but re-running only a failed `publish` reuses the
 earlier attempt's `tag` outputs and could stage V a second time.
 
@@ -523,7 +527,8 @@ the guild runs it inside the sandbox with `api.github.com` in the allowed domain
   job (`POST actions/runs/<id>/rerun`, `actions/runs/<id>/rerun-failed-jobs`, `actions/jobs/<id>/rerun`:
   "re-running workflow runs or jobs"; "When a release run fails"); creating a branch or tag (`POST
   git/refs`: "creating a branch or tag through the API"); and moving a branch or tag (`PATCH`/`PUT` on
-  `git/refs/heads|tags/…`). Paths are matched after `//` is folded to `/`. Merging a pull request (`PUT
+  `git/refs/heads|tags/…`). It lets through `POST releases` (a new `tag_name` creates a lightweight tag)
+  and re-requesting check suites or check runs; the guild does not send them. Paths are matched after `//` is folded to `/`. Merging a pull request (`PUT
   pulls/<n>/merge`) and setting a commit status (`POST statuses/<sha>`) are allowed. The re-run and
   `POST git/refs` refusals are from 2026-12-13 (`gh-guild` sha256 `9ea7c979…`).
 - Answers can be cut off (`IncompleteRead`; nothing on stdout, exit 1). A write is not repeated blindly:
