@@ -21,7 +21,7 @@ describe("fitRidge matches sklearn 1.6.1 Ridge", () => {
       it(`${c.name} alpha=${alpha}`, () => {
         const r = fitRidge(dense(c.X), Float64Array.from(c.y), { alpha: Number(alpha), fitIntercept: c.fitIntercept });
         expect(relErr([...r.coef, r.intercept], [...ref.coef, ref.intercept])).toBeLessThan(1e-10);
-        // "scaled" (columns from 1e-5 to 1e6): since 0.1.3 only the normwise bound of the returned coefficients is used
+        // "scaled" (columns from 1e-5 to 1e6): since 0.2.0 only the normwise bound of the returned coefficients is used
         // (near-collinear columns 1e6 apart had a 0.4% error without a warning); for alpha=0.01 it is ~1.1e-7, just above ILL_CONDITIONED_BOUND, so the warning is legitimate.
         const allowed = c.name === "scaled" && alpha === "0.01" ? ["ill-conditioned"] : [];
         expect(codes(r.warnings).filter((w) => !allowed.includes(w))).toEqual([]);

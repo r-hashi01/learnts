@@ -134,7 +134,7 @@ Where scikit-learn is silently wrong or permissive, learnts is stricter:
   that is `null` or not an object, throws `ValidationError`; omit the option instead. (Code ported from
   Python often passes `None`, which in scikit-learn can mean something else, e.g. `penalty=None`.)
 - Unknown option keys throw `ValidationError` (scikit-learn raises `TypeError` for unknown keyword
-  arguments; learnts used to ignore them before 0.1.3).
+  arguments; learnts used to ignore them before 0.2.0).
 - `zeroDivision` has no `"warn"`; the default `0` gives scikit-learn's `"warn"` value without a warning.
 - `trainTestSplit` sizes: a number in (0, 1) is a fraction, an integer >= 1 is a count (JavaScript has
   no int/float distinction, so `testSize: 1` means one sample).
@@ -219,9 +219,9 @@ send back plain numbers (see the next section for what survives `postMessage`).
 
 ## Saving and loading models
 
-Not available in 0.1.x: there is no `toJSON` / `fromJSON`, fitted classes are exported as types only,
+Not available in 0.2.x: there is no `toJSON` / `fromJSON`, fitted classes are exported as types only,
 and `structuredClone` / `postMessage` / `JSON.stringify` keep the fields but drop the methods.
-A supported save / restore API is planned for 0.2.
+A supported save / restore API is planned for the next minor version (0.3).
 
 Workarounds until then:
 
@@ -297,7 +297,7 @@ that serves npm files. Pin the version:
 
 ```html
 <script type="module">
-  import { LinearRegression } from "https://cdn.jsdelivr.net/npm/@r-hashi01/learnts@0.1.3/dist/linear-model/index.js";
+  import { LinearRegression } from "https://cdn.jsdelivr.net/npm/@r-hashi01/learnts@0.2.0/dist/linear-model/index.js";
   // or, self-hosted: copy node_modules/@r-hashi01/learnts/dist to /vendor/learnts/
   // import { LinearRegression } from "/vendor/learnts/linear-model/index.js";
   const fitted = new LinearRegression().fit([[1], [2], [3]], [2, 4, 6]);

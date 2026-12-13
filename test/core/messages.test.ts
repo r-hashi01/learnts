@@ -1,4 +1,4 @@
-// Error-message fixes of 0.1.3: 1-D X shows how to pass one sample, and a non-number is described with its type.
+// Error-message fixes of 0.2.0: 1-D X shows how to pass one sample, and a non-number is described with its type.
 import { describe, expect, it } from "vitest";
 import {
   LinearRegression, LogisticRegression, MinMaxScaler, Ridge, StandardScaler, ValidationError, accuracyScore, r2Score,

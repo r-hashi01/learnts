@@ -1,4 +1,4 @@
-// 0.1.3 regressions found by an external review: near-collinear least squares with columns of very different
+// 0.2.0 regressions found by an external review: near-collinear least squares with columns of very different
 // scales, the rank cutoff, ill-conditioned unpenalized logistic regression, and logistic convergence for large n.
 import { describe, expect, it } from "vitest";
 import { fitLeastSquares, fitLogisticInternal, fitRidge, ILL_CONDITIONED_BOUND } from "../../src/internal/solvers.js";

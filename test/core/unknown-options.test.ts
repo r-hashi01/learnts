@@ -1,4 +1,4 @@
-// Criterion U1 (0.1.3): every public constructor and every public function that takes an options object
+// Criterion U1 (0.2.0): every public constructor and every public function that takes an options object
 // rejects keys it does not know with a ValidationError naming the key and the entry point. A scikit-learn
 // spelling gets a "did you mean" with the learnts name; a scikit-learn option learnts lacks is called out
 // as unsupported; anything else lists the accepted keys. This holds for plain JS and for TS callers that

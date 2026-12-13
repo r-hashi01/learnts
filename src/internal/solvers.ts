@@ -197,7 +197,7 @@ function spectralSolve(sys: ScaledSystem, h: Float64Array): Float64Array {
  * eps * (2 kappa / cos(theta) + kappa^2 tan(theta)) bound up to constants. It bounds the normwise relative error of the
  * coefficients actually returned. 0.1.2 also took the smaller bound of the column-equilibrated problem, which measures
  * D^-1 x instead and hid errors on small-norm columns (found by an external review); a column-wise sharpening (sum_j ||a_j|| |x_j| for
- * ||A|| ||x||) was tried in 0.1.3 but the one-sided Jacobi rotations mix columns, so only the normwise model is safe.
+ * ||A|| ||x||) was tried in 0.2.0 but the one-sided Jacobi rotations mix columns, so only the normwise model is safe.
  */
 function perturbationBound(sys: ScaledSystem, x: Float64Array, normA: number, phi: number, invMin2: number): number {
   const xn = norm2(x);

@@ -1,4 +1,4 @@
-// Criterion U5 (0.1.3): with `exactOptionalPropertyTypes` (on in tsconfig.base.json, which test-d uses),
+// Criterion U5 (0.2.0): with `exactOptionalPropertyTypes` (on in tsconfig.base.json, which test-d uses),
 // an optional option or hyperparameter must also accept an explicit `undefined`, e.g. a `number | undefined`
 // variable, because learnts treats undefined as "use the default" at run time.
 import {

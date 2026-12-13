@@ -1,4 +1,4 @@
-// External review (0.1.3): r2Score and the linear models' score() returned 1 or NaN, or lost digits,
+// External review (0.2.0): r2Score and the linear models' score() returned 1 or NaN, or lost digits,
 // for targets near 1e-160 / 1e154 and beyond, because the squares under- or overflow. R^2 does not depend
 // on the scale of the targets or of the weights, so learnts now returns the same value at every scale
 // (an intended difference from sklearn 1.6.1, which returns 1.0 / nan there). The same hole in the

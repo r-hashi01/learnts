@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
-## [0.1.3] - 2026-12-13
+## [0.2.0] - 2026-12-13
 
 ### Fixed
 
@@ -32,9 +32,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-This patch release contains breaking changes, against the usual rule of a minor version for them before
-1.0.0: the calls that now throw were already not doing what they said (the unknown options had no effect,
-the writes broke a documented guarantee), and a patch reaches everyone on `^0.1.x` and `~0.1.x`.
+The first two entries are breaking changes (hence a minor version; see above).
 
 - **Unknown option keys throw `ValidationError`** in every constructor and function (before, they were
   silently ignored, so `{ random_state: 0 }` gave a different split on each call and
@@ -53,7 +51,7 @@ the writes broke a documented guarantee), and a patch reaches everyone on `^0.1.
 
 - README: regression example, porting table from scikit-learn (including `fitTransform` returning
   `{ model, transformed }`), errors and warning codes, performance by size, saving models (not yet
-  possible; planned for 0.2), module formats and browsers, and measured probability differences from
+  possible; planned for the next minor version, 0.3), module formats and browsers, and measured probability differences from
   scikit-learn (the earlier "~1e-3" was too small). The README examples run as tests.
 
 ## [0.1.2] - 2026-12-10

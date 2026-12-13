@@ -1,5 +1,5 @@
-// README says fitted models are immutable; 0.1.3 makes that hold at run time for the scalers' arrays and
-// for unfitted estimators too (0.1.3). ESM is strict mode, so writes throw a TypeError.
+// README says fitted models are immutable; 0.2.0 makes that hold at run time for the scalers' arrays and
+// for unfitted estimators too (0.2.0). ESM is strict mode, so writes throw a TypeError.
 import { describe, expect, it } from "vitest";
 import { LinearRegression, LogisticRegression, MinMaxScaler, Ridge, StandardScaler } from "../../src/index.js";
 

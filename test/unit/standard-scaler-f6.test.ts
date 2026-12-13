@@ -1,4 +1,4 @@
-// External review (0.1.3): the overflow path of StandardScaler.fit computed 2^e with a loop that never ends for
+// External review (0.2.0): the overflow path of StandardScaler.fit computed 2^e with a loop that never ends for
 // e = Infinity (a column whose max |x| is Infinity). fit rejects Infinity, so this is unreachable today;
 // the test lets Infinity through the validation (as mutation M23 did) and checks that fit returns.
 import { expect, it, vi } from "vitest";

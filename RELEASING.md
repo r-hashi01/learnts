@@ -6,7 +6,7 @@ The npm package is **`@r-hashi01/learnts`** (the unscoped `learnts` is refused b
 `learn_ts`). `v0.1.0` is a git tag only; the first version on npm is **0.1.1**, published by hand; 0.1.2
 was the first version staged by CI. The workflows and release scripts take the name from `package.json`.
 
-**From 0.1.3 on, a version is released by merging its release pull request into `main`.** Every push to
+**From 0.2.0 on, a version is released by merging its release pull request into `main`.** Every push to
 `main` runs [`.github/workflows/release.yml`](.github/workflows/release.yml). If `package.json` has a
 version `V` whose tag `v<V>` does not exist yet, the run checks the merge, builds, checks that the packed
 content is the inspected one, smoke-tests it, creates the annotated tag `v<V>` at the merge commit and
@@ -229,7 +229,7 @@ environment `npm`, **stage publish only**. It stays as it is: npm's trusted publ
 has exactly these fields (organization or user, repository, workflow filename, environment, allowed
 actions; docs.npmjs.com, "Trusted publishing", 2026-12-10) and none for the branch or tag, so the run on
 `refs/heads/main` matches it as the run on `refs/tags/v0.1.2` did. (Whether the registry checks anything
-beyond the documented fields cannot be seen from outside; 0.1.3's run is the first on a branch.) Renaming
+beyond the documented fields cannot be seen from outside; 0.2.0's run is the first on a branch.) Renaming
 `release.yml` or the environment `npm` breaks staging until the trusted publisher is recreated.
 
 To look at it (owner, 2FA may be asked):
@@ -241,7 +241,7 @@ npx --yes npm@11.21.3 trust list @r-hashi01/learnts
 Still to do by the owner (case record): `@r-hashi01/learnts` > Settings > Publishing access > "Require
 two-factor authentication and disallow tokens" (staging keeps working; it does not use tokens).
 
-## Releasing a version (0.1.3 and later)
+## Releasing a version (0.2.0 and later)
 
 The maintainer's steps, except step 3 (the owner's intake sets `inspection`). Commands run in a clone of
 `r-hashi01/learnts`; `gh-guild` is the guild's only way to GitHub ("GitHub settings", "How the guild runs
@@ -495,7 +495,7 @@ there skips the content check, so use the block.
 - The registry keeps the attestation through the approval, and accepts the 64-hex commit: seen on 0.1.2
   ("The repository is SHA-256").
 - The provenance names the CI run that staged the version (workflow, ref, commit), not the approval. From
-  0.1.3 the ref is `refs/heads/main` and the commit is the merge commit (the commit of `v<V>`).
+  0.2.0 the ref is `refs/heads/main` and the commit is the merge commit (the commit of `v<V>`).
 
 ## GitHub settings (gh-guild)
 
@@ -750,7 +750,7 @@ declare their permissions; this covers workflows added later)
 - 0.1.2 (`v0.1.2`, e74f479): the last release by a tag push: Release run 48507965224 staged it (stage id
   `4e305549-f5bc-42d7-a4c6-7878e24ed16c`), the owner approved it, public at 08:58:41 UTC; read back with
   provenance (above).
-- From 0.1.3: release by merging a release pull request (this document).
+- From 0.2.0: release by merging a release pull request (this document).
 - 2026-12-13, no version change: `plan` refuses a `v<V>` (V after 0.1.2) not made by the `tag` job; the
   `tag` job tells a failed `git ls-remote` (`tag check failed`) from an existing tag; not re-running runs
   is the guild's rule (`gh-guild` does not refuse it yet).
@@ -758,6 +758,6 @@ declare their permissions; this covers workflows added later)
   error names the row of "When a release run fails" it means; the selftest runs the `tag` job's own lines
   from `release.yml` and fails if `plan.mjs` does not recognise the tag, and checks the RELEASING.md
   headings and rows the scripts name; step 5 reads the tag back.
-- With 0.1.3: `inspection` is set by the owner's intake (outside the build team) after the inspectors and
+- With 0.2.0: `inspection` is set by the owner's intake (outside the build team) after the inspectors and
   the external verifiers (outside the build team) pass the head, no longer by the maintainer, who merges
   when asked.

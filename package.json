@@ -1,6 +1,6 @@
 {
   "name": "@r-hashi01/learnts",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "A typed, dependency-free TypeScript take on parts of scikit-learn: preprocessing, linear models, metrics.",
   "license": "BSD-3-Clause",
   "author": "r-hashi01",
