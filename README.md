@@ -302,8 +302,8 @@ rejects it (TS1479), matching the runtime limit above.
 
 **Browsers with a bundler** (Vite, esbuild, webpack, Rollup): import as in Node. The package has no
 dependencies, no Node built-ins and `"sideEffects": false`, so only what you import is bundled
-(minified + gzipped with esbuild: `LinearRegression` alone about 6 KB, `LogisticRegression` alone about
-11 KB, everything about 18 KB).
+(esbuild `--bundle --minify`, then gzip -6, measured on 0.2.0: `LinearRegression` alone about 6.3 KB,
+`LogisticRegression` alone about 13 KB, everything about 21 KB).
 
 **Browsers without a bundler**: the files in `dist/` are plain ES modules that import each other by
 relative paths, so a `<script type="module">` can load them from any static server or from a CDN
