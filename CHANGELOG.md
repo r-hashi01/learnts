@@ -31,6 +31,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+This patch release contains breaking changes, against the usual rule of a minor version for them before
+1.0.0: the calls that now throw were already not doing what they said (the unknown options had no effect,
+the writes broke a documented guarantee), and a patch reaches everyone on `^0.1.x` and `~0.1.x`.
+
 - **Unknown option keys throw `ValidationError`** in every constructor and function (before, they were
   silently ignored, so `{ random_state: 0 }` gave a different split on each call and
   `precisionScore(..., { pos_label: 0 })` returned the score of class 1). The message names the camelCase
