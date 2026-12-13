@@ -6,7 +6,7 @@
       "content_sha256": "dd0750a25dbeca2944b5c60da02bd56d50e136e7d819293141acdf5a4debb32d",
       "files": 144,
       "judged_commit": "a26917ab6b5f630a0b4d9c85413f98213ac4fb45692a6f062a6da3a8f5db3850",
-      "judgment": "release-inspection judgments/002-learnts-a26917a.md; numerical-software-inspection case-001.md (0.1.1 tarball)",
+      "judgment": "inspected (pass): package contents, release workflow and numerical results at a26917a",
       "tarball": {
         "shasum": "18ee4d5a7d5e7ff8879d1d2fd066b2ed734417bb",
         "size": 108544,
@@ -17,7 +17,7 @@
       "content_sha256": "534fb22f44391ce57599403e5eab0af1e73a9d9570c337e0d7861156d20d8305",
       "files": 144,
       "judged_commit": "f0ca708917ce408de3561b00f2c79a705b560c25286445082e204e9dd054d84b",
-      "judgment": "release-inspection judgments/003-learnts-f0ca708.md and 006-learnts-e74f479.md; numerical-software-inspection case-001.md (0.1.2 tarball)",
+      "judgment": "inspected (pass): package contents, release workflow and numerical results at f0ca708; release workflow again at e74f479, the v0.1.2 tag",
       "tarball": {
         "shasum": "c2ad52d74cd3238a2301276cd9e396971b71c95f",
         "size": 109480,
@@ -28,7 +28,7 @@
       "content_sha256": "022d0f5c8e40a811f3c936f0959803c86685a2ab7cc18348f7cd1980b612ecc4",
       "files": 144,
       "judged_commit": "2a3e4c6ce7c12d20e7f28903a536a51c58a22a35ad6aa2b6f90d2a73a6f5b96c",
-      "judgment": "numerical inspection of 2a3e4c6 (0.2.0, pass); release inspection 014 of 2a3e4c6 (pass)",
+      "judgment": "inspected (pass): package contents, release workflow and numerical results at 2a3e4c6",
       "tarball": {
         "shasum": "baa2b07171420d8afed46cf06496b912c6ceb4a2",
         "size": 142114,

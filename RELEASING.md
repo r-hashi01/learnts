@@ -168,7 +168,7 @@ package (`files` does not list it), so adding an entry does not change the tarba
 | `content_sha256` | sha256 of the uncompressed tar, `gzip -dc <tgz> \| shasum -a 256` | the workflow (`inspected.mjs check`, after pack), the maintainer, and the owner's approval block |
 | `files` | the file count of the tarball (`npm pack` entryCount) | the workflow |
 | `judged_commit` | the commit at which the inspectors judged the package (full id) | the guard: it must be in the history of the merge |
-| `judgment` | the inspectors' record(s) | read by people |
+| `judgment` | what passed inspection and at which commit, in plain words (no names of internal records): `inspected (pass): <what> at <first 7 hex of judged_commit>`, e.g. `inspected (pass): package contents, release workflow and numerical results at 2a3e4c6` | read by people (printed by the guard and `inspected.mjs`) |
 | `tarball` (optional) | `shasum`, `size`, `integrity` of the tarball as the inspectors built it | reported only (see below) |
 | `withdrawn` | instead of the values: why this version will never be public | the guard (checks 6, 8, 9) |
 
@@ -251,7 +251,8 @@ them").
    `## [V] - YYYY-MM-DD` to `CHANGELOG.md`, commit; `npm ci && npm run check && node scripts/release/pack.mjs`
    prints file count, shasum, integrity and the content sha256. The inspectors judge the package at that
    commit. Then add V's entry to `release/inspected-values.json` (their content sha256 and file count,
-   `judged_commit` = that commit, `judgment` = their records, `tarball` = their shasum, size, integrity),
+   `judged_commit` = that commit, `judgment` = what passed at that commit, as in "Inspected values",
+   `tarball` = their shasum, size, integrity),
    commit, push the branch, and open the pull request:
 
    ```sh
@@ -274,9 +275,10 @@ them").
    gh-guild api -X POST "repos/r-hashi01/learnts/statuses/$head" -f state=success -f context=inspection -f description="$judgment" --jq '"\(.context) \(.state) \(.description)"'
    ```
 
-   `judgment` is a short name of both records (at most 140 characters). If the head changes afterwards
-   (new commits, or brought up to date with `main`), it needs new judgments of both and a new status: the
-   ruleset requires `inspection` on the head that is merged, and the branch to be up to date.
+   `judgment` says in plain words what passed on that head (at most 140 characters, no names of internal
+   records), e.g. `inspected and externally verified (pass) at <first 7 hex of the head>`. If the head
+   changes afterwards (new commits, or brought up to date with `main`), it needs new judgments of both and
+   a new status: the ruleset requires `inspection` on the head that is merged, and the branch to be up to date.
 4. **Merge** (the maintainer, when the owner's intake asks), naming the head that has `inspection`; GitHub
    refuses (HTTP 409) if the head has moved, and the ruleset refuses any method but "merge" and any head
    without the required checks:
@@ -732,6 +734,13 @@ declare their permissions; this covers workflows added later)
   `npm stage` 11.15.0+; npm 12 needs Node ^22.22.2 or ^24.15.0.
 - The trusted publisher names `release.yml` and environment `npm`; the ruleset 4 names CI's job names.
   Renaming a job in `ci.yml` needs the same change in ruleset 4, or no pull request can be merged.
+- `npm pack` builds `dist/` itself: the `prepack` script runs `npm run build`, which needs `npm ci` first
+  (without it `npm pack` fails; it does not pack a package without `dist/`). So `npm ci && npm pack` in a
+  clone packs the same content as the release workflow, and in the workflows the build runs a second time
+  after `npm run check` (about a second; tsc writes the same files). Publishing a tarball
+  (`npm stage publish <tgz>`) runs no script of the package. `--ignore-scripts` (or `ignore-scripts=true`
+  in an npmrc) skips the build: the tarball then has whatever `dist/` is there, or none (`pack.mjs` then
+  stops).
 - `npm pack --json` is an array in npm <= 11 and an object in npm 12; `pack.mjs` accepts both.
 - Lint with [actionlint](https://github.com/rhysd/actionlint): `actionlint`. Test the release scripts with
   `node scripts/release/test/selftest.mjs` (Node 20.6+; git 2.29+).
@@ -758,6 +767,8 @@ declare their permissions; this covers workflows added later)
   error names the row of "When a release run fails" it means; the selftest runs the `tag` job's own lines
   from `release.yml` and fails if `plan.mjs` does not recognise the tag, and checks the RELEASING.md
   headings and rows the scripts name; step 5 reads the tag back.
+- With 0.2.0: `prepack` (`npm run build`), so `npm pack` after `npm ci` packs the released content
+  (before, it packed 32 files without `dist/`; `pack.mjs` refused such a tarball).
 - With 0.2.0: `inspection` is set by the owner's intake (outside the build team) after the inspectors and
   the external verifiers (outside the build team) pass the head, no longer by the maintainer, who merges
   when asked.

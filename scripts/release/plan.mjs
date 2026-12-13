@@ -24,7 +24,8 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { SEMVER, cmpSemver, tryGit, versionTags } from "./lib.mjs";
 
-// Tags v0.1.0 .. v0.1.2 were made by hand; from 0.1.3 on, only the tag job of release.yml makes v<V>.
+// Tags v0.1.0 .. v0.1.2 were made by hand; for every later version (0.2.0 is the first), only the tag job of
+// release.yml makes v<V>.
 const LAST_HAND_TAGGED = "0.1.2";
 // What the tag job of release.yml writes (git -c user.name=... -c user.email=... tag -a). The selftest runs
 // that job's own lines and fails if this and the tag they make disagree.

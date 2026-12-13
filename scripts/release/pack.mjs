@@ -7,7 +7,8 @@
 // Also prints the content sha256: the sha256 of the uncompressed tar, the same value as
 // `gzip -dc <tgz> | shasum -a 256`. The gzip bytes (and so shasum and integrity) depend on the zlib of
 // the Node that ran npm; the content does not (RELEASING.md, "Inspected values").
-// Run it after `npm run check` (which builds dist/): `npm pack` does not build.
+// Run it after `npm run check` (tests and dist checks). `npm pack` runs the prepack script, which builds
+// dist/ again from src (`npm run build`; tsc writes the same files), so the tarball is built from this commit.
 //
 //   node scripts/release/pack.mjs
 //
@@ -56,7 +57,7 @@ const targets = Object.values(pkg.exports ?? {})
   .flatMap((e) => (typeof e === "string" ? [e] : Object.values(e)))
   .map((t) => t.replace(/^\.\//, ""));
 const missing = targets.filter((t) => !files.has(t));
-if (missing.length) problems.push(`exports targets missing from the tarball (run npm run check first?): ${missing.join(", ")}`);
+if (missing.length) problems.push(`exports targets missing from the tarball (did the prepack build run? npm skips it with ignore-scripts): ${missing.join(", ")}`);
 if (problems.length) {
   for (const m of problems) console.error(`::error title=pack::${m}`);
   process.exit(1);

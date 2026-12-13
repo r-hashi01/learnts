@@ -72,6 +72,7 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm run test:types && npm test && npm run build && npm run check:dist",
     "check:dist": "node scripts/check-dist.mjs",
+    "prepack": "npm run build",
     "prepublishOnly": "npm run check"
   },
   "devDependencies": {

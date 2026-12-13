@@ -73,7 +73,7 @@ export function loadInspected(path = INSPECTED_FILE) {
     if (!/^[0-9a-f]{64}$/.test(e.content_sha256 ?? "")) problems.push(`${where}: content_sha256 must be 64 lowercase hex`);
     if (!Number.isInteger(e.files) || e.files <= 0) problems.push(`${where}: files must be a positive integer`);
     if (!/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(e.judged_commit ?? "")) problems.push(`${where}: judged_commit must be a full commit id`);
-    if (typeof e.judgment !== "string" || !e.judgment.trim()) problems.push(`${where}: judgment must name the inspectors' record(s)`);
+    if (typeof e.judgment !== "string" || !e.judgment.trim()) problems.push(`${where}: judgment must say what passed inspection and at which commit (RELEASING.md, "Inspected values")`);
   }
   return { doc, problems };
 }
