@@ -110,8 +110,9 @@ Nobody re-runs a release run: the guild cannot, and the next merge is the retry.
 |---|---|---|
 | `plan` | nothing built or tagged (bad version, a lightweight or foreign `v<V>` tag) | fix with a pull request |
 | `verify` (guard, check, pack, inspected values), `smoke` | nothing tagged or staged; V is still untagged | fix with a pull request that keeps V in `package.json`. Merging it is the retry (its CI already shows `release plan` for V). If the fix changes the package, V's inspected values are judged again and changed in the same pull request (V was never tagged or staged, so it can be). If V should not be released at all, the pull request moves to the next version and records V as `withdrawn` (check 8) |
-| `tag`: `tag exists` | `v<V>` exists on GitHub but this run did not create it; nothing staged by this run | find out who created it (only GitHub Actions can create `v*` tags, ruleset "release tags v*: created by GitHub Actions only"); the version is used: next patch version, V `withdrawn` unless it is on npm |
-| `tag`: push refused or failed | nothing tagged or staged | if GitHub refused the push (the creation ruleset did not let GitHub Actions through), fix the ruleset ("GitHub settings", 3b); then any merge retries V |
+| `plan` says `release=false` for a release merge (its pull request's CI said `release=true`) | `v<V>` was created by someone between the pull request's CI and the merge; nothing built or staged | creating `v*` tags cannot be limited to GitHub Actions in this repository ("GitHub settings", 3b), so anyone with write access could have done it. Read the tag (tagger, message, commit); the version is used: next patch version, V `withdrawn` unless it is on npm |
+| `tag`: `tag exists` | `v<V>` exists on GitHub but this run did not create it; nothing staged by this run | the same as the row above |
+| `tag`: push refused or failed | nothing tagged or staged | read the job's annotations; if GitHub refused the push, a ruleset now covers tag creation (ruleset 3 must stay `update` and `deletion` only); fix it, then any merge retries V |
 | `publish` (sha512, npm install, `npm stage publish`: `ENEEDAUTH`, `E401`, `E403`, `E404`, provenance) | `v<V>` exists; normally nothing staged | the version is used. Ask the owner for the list block ("Approving a staged version"); if V is staged anyway, decide: approve with the approval block, or reject. Then the next patch version with V recorded as `withdrawn` (unless it was approved). npm's reason for a failed token exchange is in the job log at `verbose`, which only someone reading the run's page sees (`gh-guild` cannot read logs) |
 | approval prints `STOP` | V staged, not public | the owner rejects it (reject block); next patch version with V `withdrawn` after the cause is found |
 | read-back fails | V public | stop; if V is wrong, `npm deprecate @r-hashi01/learnts@V "<reason>"` (owner) and release the next patch version. Never unpublish |
@@ -472,13 +473,13 @@ are within the delegation to the guild (delegation.md: Actions, environment, Rel
 
 | block | setting | read back |
 |---|---|---|
-| 0 | account and repository (read-only) | READBACK_0 |
-| 2 | environment `npm`: deployments only from the branch `main` | READBACK_2 |
-| 3 | tag ruleset: `v*` tags cannot be updated or deleted (no bypass) | READBACK_3 |
-| 3b | tag ruleset: `v*` tags can be created only by GitHub Actions (the release workflow) | READBACK_3B |
-| 4 | branch ruleset on `main`: pull request (no approval needed, merge commit only), required checks (CI's seven jobs from GitHub Actions, and `inspection`; up to date), no force push, no deletion; no bypass | READBACK_4 |
-| 5 | Actions: `GITHUB_TOKEN` read-only by default; Actions cannot approve pull requests | READBACK_5 |
-| 6 | Actions: actions pinned to a full SHA | READBACK_6 |
+| 0 | account and repository (read-only) | `r-hashi01`; `r-hashi01/learnts public admin=true merge_commit=true` (2026-12-13) |
+| 2 | environment `npm`: deployments only from the branch `main` | `npm custom_branch_policies=true protected_branches=false rules=["branch_policy"]`; one policy, `70328317 branch main` (the former `70314638 tag v*` is gone) (2026-12-13) |
+| 3 | tag ruleset: `v*` tags cannot be updated or deleted (no bypass) | ruleset `29173216` "release tags v*", active, `refs/tags/v*`, rules `update`, `deletion`, bypass none (2026-12-13) |
+| 3b | tag ruleset: `v*` tags can be created only by GitHub Actions | **not possible here**: GitHub refuses the GitHub Actions app as a bypass actor in a repository owned by a user account (HTTP 422, 2026-12-13; below). Not set |
+| 4 | branch ruleset on `main`: pull request (no approval needed, merge commit only), required checks (CI's seven jobs from GitHub Actions, and `inspection`; up to date), no force push, no deletion; no bypass | ruleset `29173217` "main: pull request, checks, inspection", active, `refs/heads/main`, rules `non_fast_forward`, `deletion`, `pull_request` (approvals 0, methods `["merge"]`), `required_status_checks` (strict; the seven CI jobs `@15368`, `inspection@null`), bypass none; `rules/branches/main` lists the same four types (2026-12-13) |
+| 5 | Actions: `GITHUB_TOKEN` read-only by default; Actions cannot approve pull requests | `read can_approve_pull_request_reviews=false` (2026-12-13) |
+| 6 | Actions: actions pinned to a full SHA | `enabled=true allowed_actions=all sha_pinning_required=true` (2026-12-13) |
 
 (Block 1, the `NPM_PUBLISH_MODE` variable, is gone: the workflow reads no variables. There were none.)
 
@@ -517,7 +518,7 @@ It prints `r-hashi01`, then `r-hashi01/learnts public admin=true merge_commit=tr
 The publish job uses environment `npm`, which the trusted publisher names. No required reviewers: the
 approval on npm is the gate. `gh-guild` cannot `DELETE` a deployment branch policy, so the block drops the
 old ones by switching the environment's policy type away from "selected branches and tags" and back (the
-custom name patterns do not survive the switch; see the table for what was seen), then adds the branch
+custom name patterns do not survive the switch), then adds the branch
 `main`. It stops if anything other than `main` is left.
 
 ```sh
@@ -567,30 +568,21 @@ JSON
 )
 ```
 
-**3b. Tag ruleset: only GitHub Actions can create `v*` tags.** A separate ruleset, so that its bypass
-(the GitHub Actions app, id 15368, whose installation token is the workflow's `GITHUB_TOKEN`) does not
-touch ruleset 3. Without it, anyone with write access could create `v<V>` before the merge, and the merge
-would then release nothing. A tag created with `GITHUB_TOKEN` starts no workflow run (docs.github.com,
-"GITHUB_TOKEN": events triggered by it do not create new workflow runs), and no workflow here runs on tags
-any more.
-
-```sh
-(
-  set -eu
-  id="$(gh-guild api 'repos/r-hashi01/learnts/rulesets?targets=tag&includes_parents=false&per_page=100' --jq '.[] | select(.name == "release tags v*: created by GitHub Actions only") | .id')"
-  if [ -z "$id" ]; then method=POST; url=repos/r-hashi01/learnts/rulesets; else method=PUT; url="repos/r-hashi01/learnts/rulesets/$id"; fi
-  gh-guild api -X "$method" "$url" --input - --jq '"\(.id) \(.target) \(.enforcement) \(.name)"' <<'JSON'
-{
-  "name": "release tags v*: created by GitHub Actions only",
-  "target": "tag",
-  "enforcement": "active",
-  "bypass_actors": [ { "actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always" } ],
-  "conditions": { "ref_name": { "include": ["refs/tags/v*"], "exclude": [] } },
-  "rules": [ { "type": "creation" } ]
-}
-JSON
-)
-```
+**3b. (Not set) Only GitHub Actions creating `v*` tags.** The plan was a separate tag ruleset with the rule
+`creation` and the GitHub Actions app (id 15368, whose installation token is the workflow's `GITHUB_TOKEN`)
+as its only bypass. GitHub refuses it for this repository: `POST rulesets` answers 422, "Actor GitHub Actions
+integration must be part of the ruleset source or owner organization" (2026-12-13). The repository belongs to
+a user account, not an organization. Other bypass actors do not fit: a deploy key would
+need a secret in the workflow, and a repository role does not cover `GITHUB_TOKEN`. So tag creation
+is not restricted: anyone with write access (today only `r-hashi01`, which the guild also acts as, and the
+guild does not create tags) can create `v<V>`. What that can do: a release merge whose `v<V>` already
+exists stages nothing and its run is green (`plan` says `release=false`). It cannot make anything public
+(the content check, the trusted publisher and the owner's approval are unchanged), and step 5 of "Releasing
+a version" notices it (no `tag created`, no `publish`); "When a release run fails" says what to do. If the
+repository ever moves to an organization, this ruleset can be added (the JSON was: target `tag`, include
+`refs/tags/v*`, rules `[{"type": "creation"}]`, bypass `[{"actor_id": 15368, "actor_type": "Integration",
+"bypass_mode": "always"}]`). A tag created with `GITHUB_TOKEN` starts no workflow run (docs.github.com,
+"GITHUB_TOKEN"), and no workflow here runs on tags any more.
 
 **4. Branch ruleset on `main`.** Replaces the content of the earlier ruleset "main: no force push, no
 deletion" (same id; it is renamed). `allowed_merge_methods: ["merge"]` keeps the merge commit whose second
@@ -645,7 +637,7 @@ user token (`integration_id` names GitHub Apps). So `inspection` guards against 
 nobody judged), not against a pull request written to forge it; that is what the inspection of the head
 (which sees every workflow change) and the inspected content check in the release run are for.
 
-Check 3, 3b and 4 (read-only; one ruleset of each name):
+Check 3 and 4 (read-only; one ruleset of each name, and no other ruleset):
 
 ```sh
 (
