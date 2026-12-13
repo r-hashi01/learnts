@@ -23,6 +23,17 @@
         "size": 109480,
         "integrity": "sha512-6cVsDNwhVEvDUevJX/hTw6kl8rz6gJIduk2PF3epjCdTNaUM5/PAQicJAPk1+zetU7cpQlYbp3Y+yFyg1ComQw=="
       }
+    },
+    "0.1.3": {
+      "content_sha256": "7ef8c19a903c70f28f270c7aaf5b9b406e6acc93e4d7f8155b38494d4e9cc82a",
+      "files": 144,
+      "judged_commit": "02068a485dfaba879d08aa57dbc67b4223961a3076445745fd0416b2536f7bf6",
+      "judgment": "numerical inspection of 02068a4 (0.1.3 re-judgment, pass); release inspection 012 of 02068a4 (pass)",
+      "tarball": {
+        "shasum": "49a7b248b2d1bac90c004a335c34fcc8113d41a2",
+        "size": 142203,
+        "integrity": "sha512-rHXIhGJ188i63Wx0UZhqpF4FFhaFuDFwMzV9wZmcTmD+ZzjlvGXk0b2vXA6FNeHgtE/xrm6ercwym9z5+Wa12w=="
+      }
     }
   }
 }

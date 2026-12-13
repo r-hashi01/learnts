@@ -503,7 +503,7 @@ Put in place by the guild with `gh-guild` and read back with the checks below; t
 in the table. They change repository settings only; no secrets are read or written. Each block can be run
 again (it creates what is missing and leaves what is right) and has a read-only check. REST endpoints as in
 docs.github.com and the OpenAPI description (github/rest-api-description), checked 2026-12-10. All of them
-are within the delegation to the guild (delegation.md: Actions, environment, Releases, rulesets).
+are within what the owner delegated to the guild (Actions, environment, Releases, rulesets).
 
 | block | setting | read back |
 |---|---|---|
